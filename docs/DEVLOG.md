@@ -78,6 +78,17 @@
 
 ## Журнал
 
+### 2026-11-25: этап 3 перехода на PostgreSQL — `PgVectorStore` на `pgvector` и RAG (`feature/postgresql-migration`)
+
+- Реализовано векторное хранилище `PgVectorStore` (`backend/src/edm_auditor/rag/pg_vector_store.py`)
+  поверх таблицы `rag_vectors` в PostgreSQL с автоматическим HNSW-индексом (`vector_cosine_ops` до
+  2000 измерений и `halfvec_cosine_ops` до 4000 измерений для `gemini-embedding-2` на 3072),
+  транзакционной пересборкой `replace()` и SQL-фильтрацией по НПА, активным правилам и типам
+  документов.
+- Введён протокол `VectorStore`, обновлены `RAGIndexer`, `RAGSearch`, `rag/cli.py`, `api/app.py` и
+  `audit_engine/persistence.py` (автовыбор `PgVectorStore` на PostgreSQL и `SQLiteVectorStore` на
+  SQLite).
+
 ### 2026-11-25: этапы 1–2 перехода на PostgreSQL — драйвер, пул, модели (`JSONB`/`TIMESTAMPTZ`) и миграции (`feature/postgresql-migration`)
 
 - В `backend/pyproject.toml` добавлены `psycopg[binary]` и `pgvector`; в `database/connection.py`,

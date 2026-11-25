@@ -12,7 +12,7 @@ from edm_auditor.legal_structure import STRUCTURE_VERSION, chunk_legal_act, pars
 from .chunking import CHUNKING_VERSION, chunk_text
 from .embeddings import EmbeddingProvider, validate_vectors
 from .models import TextChunk
-from .vector_store import SQLiteVectorStore
+from .vector_store import SQLiteVectorStore, VectorStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,11 +26,11 @@ class IndexSource:
 
 
 class RAGIndexer:
-    """Create a complete, atomically replaced local index."""
+    """Create a complete, atomically replaced vector index."""
 
     def __init__(
         self,
-        store: SQLiteVectorStore,
+        store: VectorStore,
         provider: EmbeddingProvider,
         *,
         max_chars: int = 1200,
@@ -48,8 +48,14 @@ class RAGIndexer:
         self.store.replace(zip(chunks, vectors))
         return len(chunks)
 
-    def build_atomic(self, sources: Iterable[IndexSource], target_path: str | Path) -> int:
-        """Build an index beside the active file and replace it atomically."""
+    def build_atomic(
+        self,
+        sources: Iterable[IndexSource],
+        target_path: str | Path | None = None,
+    ) -> int:
+        """Build an index and replace it atomically (transactional on PG, file swap on SQLite)."""
+        if not isinstance(self.store, SQLiteVectorStore) or target_path is None:
+            return self.build(sources)
         target = Path(target_path)
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary_path = Path(

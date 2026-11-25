@@ -306,7 +306,7 @@ class AuditPersistence:
             return (), False
         try:
             return self._rag_recommender(text), False
-        except (RuntimeError, ValueError, TypeError, RAGError, sqlite3.Error) as exc:
+        except (RuntimeError, ValueError, TypeError, RAGError, sqlite3.Error, SQLAlchemyError) as exc:
             logger.warning("RAG recommendations are unavailable: %s", type(exc).__name__)
             return (), True
 

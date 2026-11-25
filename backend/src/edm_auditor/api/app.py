@@ -122,6 +122,7 @@ from edm_auditor.rule_validation import (
 )
 from edm_auditor.rag import (
     DatabaseIndexSourceLoader,
+    PgVectorStore,
     RAGIndexer,
     RAGSearch,
     SQLiteVectorStore,
@@ -253,6 +254,9 @@ def create_app(
     app.state.session_factory = session_factory
     app.state.login_rate_limiter = LoginRateLimiter()
 
+    bound_engine = engine if engine is not None else getattr(session_factory, "kw", {}).get("bind")
+    use_pgvector = bound_engine is not None and bound_engine.dialect.name == "postgresql"
+
     def rebuild_rag_index() -> None:
         model_settings = ModelSettings.from_toml(
             config.model_config,
@@ -260,20 +264,37 @@ def create_app(
             source_language=config.source_language,
         )
         provider = create_embedding_provider(model_settings.embedding)
-        count = RAGIndexer(
-            SQLiteVectorStore(
-                ":memory:",
+        sources = DatabaseIndexSourceLoader(session_factory).load()
+        if use_pgvector:
+            assert bound_engine is not None
+            store = PgVectorStore(
+                bound_engine,
                 embedding_model=provider.model_name,
                 dimension=provider.dimension,
                 chunking_version=STRUCTURE_VERSION,
-            ),
-            provider,
-            max_chars=model_settings.processing.chunking.max_chars,
-            overlap_chars=model_settings.processing.chunking.overlap_chars,
-        ).build_atomic(
-            DatabaseIndexSourceLoader(session_factory).load(),
-            config.rag_index_path,
-        )
+                check_metadata=False,
+            )
+            count = RAGIndexer(
+                store,
+                provider,
+                max_chars=model_settings.processing.chunking.max_chars,
+                overlap_chars=model_settings.processing.chunking.overlap_chars,
+            ).build(sources)
+        else:
+            count = RAGIndexer(
+                SQLiteVectorStore(
+                    ":memory:",
+                    embedding_model=provider.model_name,
+                    dimension=provider.dimension,
+                    chunking_version=STRUCTURE_VERSION,
+                ),
+                provider,
+                max_chars=model_settings.processing.chunking.max_chars,
+                overlap_chars=model_settings.processing.chunking.overlap_chars,
+            ).build_atomic(
+                sources,
+                config.rag_index_path,
+            )
         logger.info("Rebuilt RAG index: %s chunks", count)
 
     app.state.rebuild_rag_index = rebuild_rag_index
@@ -309,15 +330,35 @@ def create_app(
 
     def rag_recommendations(text: str) -> list[RagCandidate]:
         """Find related legal context; the resolver only reports these results."""
-        if not config.rag_index_path.exists():
-            return []
-        embedding = create_embedding_provider(model_settings.embedding)
-        store = SQLiteVectorStore(
-            config.rag_index_path,
-            embedding_model=embedding.model_name,
-            dimension=embedding.dimension,
-            chunking_version=STRUCTURE_VERSION,
-        )
+        if use_pgvector:
+            assert bound_engine is not None
+            embedding = create_embedding_provider(model_settings.embedding)
+            store = PgVectorStore(
+                bound_engine,
+                embedding_model=embedding.model_name,
+                dimension=embedding.dimension,
+                chunking_version=STRUCTURE_VERSION,
+            )
+            if store.count() == 0:
+                return []
+            results = RAGSearch(store, embedding).search(
+                text[:RAG_QUERY_CHARS],
+                k=RAG_RECOMMENDATION_LIMIT,
+                active_rules_only=True,
+            )
+        else:
+            if not config.rag_index_path.exists():
+                return []
+            embedding = create_embedding_provider(model_settings.embedding)
+            store = SQLiteVectorStore(
+                config.rag_index_path,
+                embedding_model=embedding.model_name,
+                dimension=embedding.dimension,
+                chunking_version=STRUCTURE_VERSION,
+            )
+            results = RAGSearch(store, embedding).search(
+                text[:RAG_QUERY_CHARS], k=RAG_RECOMMENDATION_LIMIT
+            )
         return [
             RagCandidate(
                 legal_act_id=result.chunk.legal_act_id,
@@ -325,9 +366,7 @@ def create_app(
                 score=result.score,
                 threshold=RAG_RECOMMENDATION_THRESHOLD,
             )
-            for result in RAGSearch(store, embedding).search(
-                text[:RAG_QUERY_CHARS], k=RAG_RECOMMENDATION_LIMIT
-            )
+            for result in results
         ]
 
     def audit_persistence() -> AuditPersistence:

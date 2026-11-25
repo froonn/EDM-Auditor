@@ -6,13 +6,15 @@ from .embeddings import EmbeddingProvider
 from .indexer import IndexSource, RAGIndexer
 from .ingestion import DatabaseIndexSourceLoader, TextLegalActIngestor
 from .models import SearchResult, TextChunk
+from .pg_vector_store import PgVectorStore
 from .search import RAGSearch
-from .vector_store import SQLiteVectorStore
+from .vector_store import SQLiteVectorStore, VectorStore
 
 __all__ = [
     "DatabaseIndexSourceLoader",
     "EmbeddingProvider",
     "IndexSource",
+    "PgVectorStore",
     "RAGIndexer",
     "RAGSettings",
     "RAGSearch",
@@ -20,6 +22,7 @@ __all__ = [
     "SearchResult",
     "TextLegalActIngestor",
     "TextChunk",
+    "VectorStore",
     "chunk_text",
     "normalize_source_text",
 ]

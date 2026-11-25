@@ -1,13 +1,40 @@
 """SQLite-backed local vector store."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 import json
 from math import sqrt
 from pathlib import Path
 import sqlite3
+from typing import Protocol
 
 from .exceptions import IndexConfigurationError, VectorStoreError
 from .models import IndexMetadata, SearchResult, TextChunk
+
+
+class VectorStore(Protocol):
+    """Common interface implemented by SQLiteVectorStore and PgVectorStore."""
+
+    metadata: IndexMetadata
+
+    def count(self) -> int: ...
+
+    def clear(self) -> None: ...
+
+    def delete_legal_act(self, legal_act_id: int) -> int: ...
+
+    def upsert(self, entries: Iterable[tuple[TextChunk, tuple[float, ...]]]) -> None: ...
+
+    def replace(self, entries: Iterable[tuple[TextChunk, tuple[float, ...]]]) -> None: ...
+
+    def search(
+        self,
+        query_vector: tuple[float, ...],
+        *,
+        k: int = 5,
+        threshold: float = 0.0,
+        legal_act_id: int | None = None,
+        rule_id: int | None = None,
+    ) -> list[SearchResult]: ...
 
 
 class SQLiteVectorStore:
