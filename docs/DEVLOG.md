@@ -78,6 +78,15 @@
 
 ## Журнал
 
+### 2026-11-25: этап 5 перехода на PostgreSQL — CLI переноса данных SQLite → PostgreSQL (`feature/postgresql-migration`)
+
+- Добавлен модуль `backend/src/edm_auditor/database/migrate_sqlite_to_pg.py`
+  (`python -m edm_auditor.database.migrate_sqlite_to_pg --source ... --target ... [--truncate] [--rag-source ...]`):
+  копирует все таблицы в порядке зависимостей внешних ключей с конвертацией типов (`Boolean`,
+  `UtcDateTime`, `JsonText`), синхронизирует последовательности PostgreSQL через `setval(...)` и
+  умеет переносить векторы из `rag-index.sqlite3` в `pgvector`.
+- Добавлен тест `backend/tests/database/test_migrate_sqlite_to_pg.py`.
+
 ### 2026-11-25: этап 4 перехода на PostgreSQL — готовность к `--workers > 1` и `DbLoginRateLimiter` (`feature/postgresql-migration`)
 
 - В `backend/src/edm_auditor/auth/rate_limit.py` добавлен `DbLoginRateLimiter`, опирающийся на
