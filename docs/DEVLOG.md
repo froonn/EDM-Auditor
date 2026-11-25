@@ -10,7 +10,7 @@
 Планы завершённых этапов лежат в [`archive/`](archive/) и не обновляются. Требования к диплому собраны в
 [`DIPLOMA.md`](DIPLOMA.md).
 
-**Работает** (бэкенд на FastAPI, SQLAlchemy и SQLite):
+**Работает** (бэкенд на FastAPI, SQLAlchemy 2 и PostgreSQL 17 + `pgvector`; SQLite сохранён для быстрых юнит-тестов):
 
 - разбор документов TXT, PDF и DOCX;
 - извлечение правил из НПА через LLM (схема `subject`, `constraint_text`, `constraint_json`, `condition`),
@@ -62,8 +62,6 @@
 - при перегрузке Gemini отвечает `503`, и аудит падает;
 - `load_dotenv` не перезаписывает заданные переменные: если в окружении есть другой
   `GEMINI_API_KEY`, для ключа из `backend/.env` нужен `set -a; source .env; set +a`;
-- `alembic.ini` задаёт путь к базе жёстко и не читает `EDM_DATABASE_URL`: миграции всегда идут в
-  `data/edm_auditor.sqlite3`;
 - проверка на 47 фрагментах упёрлась в квоту Gemini (`429`): для больших актов и документов нужна
   пауза `inter_chunk_delay_seconds`;
 - порог уверенности 0.7 проверен только на нескольких примерах, а модель почти всегда ставит 0.8–1.0;
@@ -77,6 +75,22 @@
 [`docker.md`](docker.md).
 
 ## Журнал
+
+### 2026-11-25: этап 6 перехода на PostgreSQL — Docker Compose (`pgvector:pg17`), многопроцессный Uvicorn, PG-тесты и документация (`feature/postgresql-migration`)
+
+- В `docker-compose.yml` добавлен сервис `postgres` (`pgvector/pgvector:pg17`, `127.0.0.1:5432`,
+  том `edm-pgdata`), `backend` подключён по `EDM_DATABASE_URL=postgresql+psycopg://...`; в
+  `backend/Dockerfile` включён запуск с `--workers "${EDM_WORKERS:-2}"` и `PIP_DEFAULT_TIMEOUT=60`.
+- В `PgVectorStore.replace()` `DELETE` заменён на `TRUNCATE TABLE rag_vectors`, чтобы переключение
+  размерности эмбеддингов (`768` → `3072`) не натыкалось на мёртвые MVCC-кортежи при пересоздании
+  HNSW expression-индекса.
+- Добавлены интеграционные тесты на реальном PostgreSQL + `pgvector`
+  (`backend/tests/database/test_postgresql_integration.py`: полная цепочка `0001`–`0014`, `JSONB`,
+  `TIMESTAMPTZ`, `768`/`3072` HNSW, SQL-фильтрация, сквозной API, `DbLoginRateLimiter` и
+  `migrate_sqlite_to_pg`).
+- Обновлены [`docker.md`](docker.md), [`backend/README.md`](../backend/README.md),
+  [`DIPLOMA.md`](DIPLOMA.md), [`feature-postgresql-migration.md`](feature-postgresql-migration.md) и
+  раздел «Текущее состояние» в [`DEVLOG.md`](DEVLOG.md).
 
 ### 2026-11-25: этап 5 перехода на PostgreSQL — CLI переноса данных SQLite → PostgreSQL (`feature/postgresql-migration`)
 

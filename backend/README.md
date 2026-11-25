@@ -68,12 +68,14 @@ The API loads `.env` automatically. Variables already set in the shell take prec
 | `GEMINI_API_KEY`       | none                                 | Key for the `google-ai-studio` preset           |
 | `OPENROUTER_API_KEY`   | none                                 | Key for the `openrouter` preset                 |
 | `EDM_MODEL_CONFIG`     | `config/models.toml`                 | Path to the model configuration                 |
-| `EDM_DATABASE_URL`     | `sqlite:///data/edm_auditor.sqlite3` | Database used by the API                        |
+| `EDM_DATABASE_URL`     | `sqlite:///data/edm_auditor.sqlite3` | Database URL for the API and Alembic (`postgresql+psycopg://...` in Docker) |
+| `EDM_DB_POOL_SIZE`     | `5`                                  | SQLAlchemy connection pool size for PostgreSQL  |
+| `EDM_DB_MAX_OVERFLOW`  | `10`                                 | Max overflow connections for PostgreSQL         |
 | `EDM_UPLOAD_DIR`       | `data/uploads`                       | Directory for uploaded documents                |
 | `EDM_MAX_UPLOAD_BYTES` | `20971520`                           | Upload size limit                               |
 | `EDM_SOURCE_LANGUAGE`  | `auto`                               | Legal act language: `auto`, `ru` or `en`        |
-| `RAG_INDEX_PATH`       | `data/rag-index.sqlite3`             | RAG index file                                  |
-| `EDM_DATABASE_PATH`    | `data/edm_auditor.sqlite3`           | Database file used by the RAG command line tool |
+| `RAG_INDEX_PATH`       | `data/rag-index.sqlite3`             | RAG index file (SQLite mode only; PostgreSQL uses `rag_vectors`) |
+| `EDM_DATABASE_PATH`    | `data/edm_auditor.sqlite3`           | Fallback SQLite file for RAG CLI when `EDM_DATABASE_URL` is unset |
 | `EDM_LOG_FILE`                | `data/debug.log`                     | Detailed request log (cookies/passwords redacted)            |
 | `EDM_TRACE_LOG_BODIES`        | `false`                              | Log non-sensitive request/response bodies to `debug.log`     |
 | `EDM_AUTH_COOKIE_NAME`        | `edm_session`                        | HttpOnly session cookie name                                 |
@@ -90,12 +92,29 @@ Models, limits and presets are described in
 
 ## Database
 
-The API uses SQLite through SQLAlchemy 2 and Alembic. The database and uploaded files are not stored
-in Git. The server refuses to start on an outdated schema and names the command to run.
+The API uses PostgreSQL 17 with `pgvector` (via `psycopg` v3, SQLAlchemy 2, and Alembic) in Docker
+and supports SQLite as a lightweight fallback for unit tests and offline experiments. Alembic reads
+`EDM_DATABASE_URL` from the environment or `backend/.env` automatically. The server refuses to start
+on an outdated schema and names the command to run:
 
 ```bash
-cp data/edm_auditor.sqlite3 data/edm_auditor.backup.sqlite3
 alembic upgrade head
+```
+
+To migrate existing SQLite data (and optionally `rag-index.sqlite3`) into PostgreSQL:
+
+```bash
+python -m edm_auditor.database.migrate_sqlite_to_pg \
+  --source sqlite:///data/edm_auditor.sqlite3 \
+  --target postgresql+psycopg://edm:edm@127.0.0.1:5432/edm_auditor \
+  --truncate
+```
+
+To run PostgreSQL + `pgvector` integration tests against a running database:
+
+```bash
+EDM_TEST_DATABASE_URL=postgresql+psycopg://edm:edm@127.0.0.1:5432/edm_auditor_test \
+  pytest tests/database/test_postgresql_integration.py -v
 ```
 
 `alembic.ini` sets the database path directly and ignores `EDM_DATABASE_URL`: the commands above always

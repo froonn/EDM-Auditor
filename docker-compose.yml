@@ -1,17 +1,41 @@
-# The whole system with one command: docker compose up --build
-# The interface opens at http://localhost:8088 (EDM_PORT changes the port). The model preset and the
-# API key are read from backend/.env, as in development.
+# The whole system with one command: docker compose up --build -d
+# The interface opens at http://localhost:8088 (EDM_PORT changes the port).
+# PostgreSQL with pgvector runs in the `postgres` service (exposed on 127.0.0.1:5432,
+# overridable via EDM_PG_PORT). The model preset and API keys are read from backend/.env.
 name: edm-auditor
 
 services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-edm_auditor}
+      POSTGRES_USER: ${POSTGRES_USER:-edm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-edm}
+    ports:
+      - "127.0.0.1:${EDM_PG_PORT:-5432}:5432"
+    volumes:
+      - edm-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-edm} -d ${POSTGRES_DB:-edm_auditor}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     build: ./backend
     env_file:
       - path: backend/.env
         required: true
+    environment:
+      EDM_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-edm}:${POSTGRES_PASSWORD:-edm}@postgres:5432/${POSTGRES_DB:-edm_auditor}
+      EDM_WORKERS: ${EDM_WORKERS:-2}
     volumes:
-      # Database, search index, uploaded files and the request log; kept between restarts.
+      # Uploaded files and the request log; kept between restarts.
       - edm-data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
@@ -24,4 +48,5 @@ services:
     restart: unless-stopped
 
 volumes:
+  edm-pgdata:
   edm-data:

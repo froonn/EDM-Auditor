@@ -339,20 +339,24 @@ FR-4.4 требует экспорт в PDF или HTML либо размече�
 
 ### Переход на PostgreSQL + pgvector
 
-Заменить SQLite (`edm_auditor.sqlite3` и `rag-index.sqlite3`) на единую клиент-серверную СУБД PostgreSQL
-с расширением `pgvector` для многопользовательской работы, параллельных воркеров API и фоновой очереди.
+Основная БД и векторный индекс RAG переведены на единую СУБД **PostgreSQL 17** с расширением
+**`pgvector`** (подробный план — в [`feature-postgresql-migration.md`](feature-postgresql-migration.md));
+SQLite сохранён для быстрых изолированных юнит-тестов.
 
-**Уже есть:** модели на SQLAlchemy 2, миграции Alembic и отдельный векторный индекс RAG на SQLite.
+**Выполнено:**
 
-**Нужно сделать:**
-
-- [ ] Перевести основную БД на PostgreSQL (`psycopg`), проверить типы (`JSONB`, индексы) и миграции Alembic
-  на совместимость с PostgreSQL (включая чтение `EDM_DATABASE_URL` в `alembic.ini` / `env.py`).
-- [ ] Перенести векторный индекс RAG из `rag-index.sqlite3` в таблицу PostgreSQL с типом `vector`
-  (`pgvector`) и приближённым индексом (HNSW/IVFFlat), объединив векторный поиск с SQL-фильтрацией по
-  активным НПА и типам документов.
-- [ ] Добавить сервис PostgreSQL (`pgvector/pgvector`) в `docker-compose.yml` и снять ограничение одного
-  воркера Uvicorn (`--workers > 1`).
+- [x] Основная БД переведена на PostgreSQL (`psycopg` v3, пул соединений с `pool_pre_ping`), колонки
+  JSON используют нативный `JSONB` в PostgreSQL (`JsonText`), временные метки — `TIMESTAMPTZ`
+  (`UtcDateTime`), все миграции Alembic `0001`–`0014` совместимы с PostgreSQL и читают
+  `EDM_DATABASE_URL` в `migrations/env.py`.
+- [x] Векторный индекс RAG перенесён из `rag-index.sqlite3` в таблицы `rag_index_metadata` и
+  `rag_vectors` с типом `vector` (`pgvector`) и автоматическим HNSW-индексом (`vector_cosine_ops` до
+  2000 измерений и `halfvec_cosine_ops` до 4000 измерений для `gemini-embedding-2` на 3072) и
+  SQL-фильтрацией по активным правилам и типам документов (`PgVectorStore`).
+- [x] В `docker-compose.yml` добавлен сервис `postgres` (`pgvector/pgvector:pg17`, том `edm-pgdata`),
+  снято ограничение одного воркера Uvicorn (`EDM_WORKERS=2`), стартовые сиды защищены
+  `pg_advisory_xact_lock`, лимит попыток входа переведён на общую БД (`DbLoginRateLimiter`),
+  добавлена CLI-утилита переноса данных `migrate_sqlite_to_pg`.
 
 ### OCR для сканированных PDF
 

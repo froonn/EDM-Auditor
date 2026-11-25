@@ -184,7 +184,9 @@ class PgVectorStore:
         with self.engine.begin() as conn:
             if self._manage_hnsw_index:
                 conn.execute(text(f"DROP INDEX IF EXISTS {HNSW_INDEX_NAME}"))
-            conn.execute(text("DELETE FROM rag_vectors"))
+            # TRUNCATE drops dead tuples from previous dimensions so rebuilding a typed
+            # HNSW expression index (e.g. 768 -> 3072) does not scan old-dimension rows.
+            conn.execute(text("TRUNCATE TABLE rag_vectors"))
             if batch:
                 conn.execute(
                     text(
