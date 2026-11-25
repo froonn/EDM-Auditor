@@ -76,6 +76,12 @@
 
 ## Журнал
 
+### 2026-11-25: архивирование плана `feature-postgresql-migration.md` и обновление `backend/poetry.lock`
+
+- Завершённый план [`archive/feature-postgresql-migration.md`](archive/feature-postgresql-migration.md)
+  перенесён в `docs/archive/`, обновлены ссылки в [`DIPLOMA.md`](DIPLOMA.md) и
+  [`DEVLOG.md`](DEVLOG.md), зафиксирован обновлённый `backend/poetry.lock`.
+
 ### 2026-11-25: этап 6 перехода на PostgreSQL — Docker Compose (`pgvector:pg17`), многопроцессный Uvicorn, PG-тесты и документация (`feature/postgresql-migration`)
 
 - В `docker-compose.yml` добавлен сервис `postgres` (`pgvector/pgvector:pg17`, `127.0.0.1:5432`,
@@ -89,7 +95,7 @@
   `TIMESTAMPTZ`, `768`/`3072` HNSW, SQL-фильтрация, сквозной API, `DbLoginRateLimiter` и
   `migrate_sqlite_to_pg`).
 - Обновлены [`docker.md`](docker.md), [`backend/README.md`](../backend/README.md),
-  [`DIPLOMA.md`](DIPLOMA.md), [`feature-postgresql-migration.md`](feature-postgresql-migration.md) и
+  [`DIPLOMA.md`](DIPLOMA.md), [`archive/feature-postgresql-migration.md`](archive/feature-postgresql-migration.md) и
   раздел «Текущее состояние» в [`DEVLOG.md`](DEVLOG.md).
 
 ### 2026-11-25: этап 5 перехода на PostgreSQL — CLI переноса данных SQLite → PostgreSQL (`feature/postgresql-migration`)
@@ -137,7 +143,7 @@
 
 - Создана ветка `feature/postgresql-migration` (после влития и пуша `feature/auth-rbac` в `master`)
   и подготовлен поэтапный план реализации в
-  [`feature-postgresql-migration.md`](feature-postgresql-migration.md): аудит SQLite-зависимостей
+  [`archive/feature-postgresql-migration.md`](archive/feature-postgresql-migration.md): аудит SQLite-зависимостей
   (`json_valid`, naive `DateTime`, миграции `0001`–`0013`, `alembic.ini`), перенос RAG в `pgvector`
   с поддержкой `halfvec` HNSW для 3072-мерных эмбеддингов Gemini, готовность к `--workers > 1`,
   CLI-миграция данных SQLite → PostgreSQL и обновление Docker Compose.

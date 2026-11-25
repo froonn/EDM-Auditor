@@ -340,7 +340,7 @@ FR-4.4 требует экспорт в PDF или HTML либо размече�
 ### Переход на PostgreSQL + pgvector
 
 Основная БД и векторный индекс RAG переведены на единую СУБД **PostgreSQL 17** с расширением
-**`pgvector`** (подробный план — в [`feature-postgresql-migration.md`](feature-postgresql-migration.md));
+**`pgvector`** (подробный план — в [`archive/feature-postgresql-migration.md`](archive/feature-postgresql-migration.md));
 SQLite сохранён для быстрых изолированных юнит-тестов.
 
 **Выполнено:**
