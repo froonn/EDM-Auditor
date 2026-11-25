@@ -12,6 +12,8 @@ from edm_auditor.api.config import DEFAULT_LOG_FILE
 def isolate_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
         "EDM_DATABASE_URL",
+        "EDM_DB_POOL_SIZE",
+        "EDM_DB_MAX_OVERFLOW",
         "EDM_UPLOAD_DIR",
         "EDM_MAX_UPLOAD_BYTES",
         "EDM_MODEL_CONFIG",

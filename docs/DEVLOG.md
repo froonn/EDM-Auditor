@@ -78,6 +78,18 @@
 
 ## Журнал
 
+### 2026-11-25: этапы 1–2 перехода на PostgreSQL — драйвер, пул, модели (`JSONB`/`TIMESTAMPTZ`) и миграции (`feature/postgresql-migration`)
+
+- В `backend/pyproject.toml` добавлены `psycopg[binary]` и `pgvector`; в `database/connection.py`,
+  `database/config.py`, `api/config.py` и `migrations/env.py` добавлена поддержка `EDM_DATABASE_URL`
+  для PostgreSQL (нормализация `postgresql://` → `postgresql+psycopg://`, пул соединений с
+  `pool_pre_ping`, регистрация `pgvector`).
+- В `database/models.py` введены диалекто-зависимые типы `JsonText` (`JSONB` в PG / `Text` в SQLite),
+  `UtcDateTime` (`TIMESTAMPTZ`) и `VectorColumn` (`vector` в PG / `Text` в SQLite), добавлены модели
+  `RagIndexMetadata`, `RagVector` и индекс `ix_auth_audit_log_action_created_at`.
+- Исправлены миграции `0001`, `0004`, `0006`, `0007`, `0009`, `0010`, `0011`, `0013` под PostgreSQL
+  и добавлена миграция `0014_postgresql_pgvector.py`.
+
 ### 2026-11-25: план перевода проекта на PostgreSQL + `pgvector` (`feature/postgresql-migration`)
 
 - Создана ветка `feature/postgresql-migration` (после влития и пуша `feature/auth-rbac` в `master`)

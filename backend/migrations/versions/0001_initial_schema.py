@@ -15,6 +15,8 @@ def upgrade() -> None:
     from edm_auditor.database.models import Base
 
     bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        bind.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
     Base.metadata.create_all(bind=bind)
 
 

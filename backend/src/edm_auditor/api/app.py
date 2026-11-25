@@ -214,7 +214,15 @@ def create_app(
     _setup_file_logging(config.log_file)
     engine = None
     if session_factory is None:
-        engine = create_engine_for(config.database_url)
+        engine = create_engine_for(
+            config.database_url,
+            pool_size=config.db_pool_size,
+            max_overflow=config.db_max_overflow,
+        )
+        if engine.dialect.name == "postgresql":
+            with engine.begin() as conn:
+                conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
+            engine.dispose()
         Base.metadata.create_all(engine)
         _require_current_schema(engine)
         session_factory = create_session_factory(engine)

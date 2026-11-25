@@ -1,17 +1,41 @@
 from logging.config import fileConfig
+import os
 from pathlib import Path
 
 from alembic import context
+from dotenv import load_dotenv
 from sqlalchemy import engine_from_config, pool
 
+from edm_auditor.database.connection import normalize_database_url
 from edm_auditor.database.models import Base
 
 config = context.config
-_url = config.get_main_option("sqlalchemy.url") or ""
+
+# When run via the Alembic CLI (config_file_name is set), honor EDM_DATABASE_URL from
+# the environment or backend/.env. Programmatic callers (such as migration tests) pass
+# sqlalchemy.url directly on a Config() without a file name.
+if config.config_file_name is not None:
+    for candidate in (
+        Path.cwd() / ".env",
+        Path.cwd() / "backend" / ".env",
+        Path(__file__).resolve().parents[1] / ".env",
+    ):
+        if candidate.exists():
+            load_dotenv(candidate)
+    env_url = os.environ.get("EDM_DATABASE_URL", "").strip()
+    if env_url:
+        config.set_main_option("sqlalchemy.url", normalize_database_url(env_url))
+
+_raw_url = config.get_main_option("sqlalchemy.url") or ""
+_url = normalize_database_url(_raw_url)
+if _url and _url != _raw_url:
+    config.set_main_option("sqlalchemy.url", _url)
+
 if _url.startswith("sqlite:///"):
     _db_path = _url.removeprefix("sqlite:///")
     if _db_path and _db_path != ":memory:":
         Path(_db_path).parent.mkdir(parents=True, exist_ok=True)
+
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 

@@ -43,7 +43,7 @@ def upgrade() -> None:
     bind.exec_driver_sql(
         """
         UPDATE audit_findings
-        SET finding_key = rule_code || ':' || COALESCE(start_char, '') || ':' || COALESCE(end_char, '')
+        SET finding_key = rule_code || ':' || COALESCE(CAST(start_char AS TEXT), '') || ':' || COALESCE(CAST(end_char AS TEXT), '')
         WHERE rule_code IS NOT NULL
         """
     )

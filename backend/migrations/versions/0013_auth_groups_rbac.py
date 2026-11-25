@@ -108,11 +108,16 @@ def _create_users_table_if_missing(inspector: sa.Inspector) -> list[tuple[int, s
             if "updated_at" not in columns:
                 batch_op.add_column(
                     sa.Column(
-                        "updated_at", sa.DateTime(), nullable=False, server_default=now_iso
+                        "updated_at",
+                        sa.DateTime(timezone=True),
+                        nullable=False,
+                        server_default=sa.func.current_timestamp(),
                     )
                 )
             if "last_login_at" not in columns:
-                batch_op.add_column(sa.Column("last_login_at", sa.DateTime(), nullable=True))
+                batch_op.add_column(
+                    sa.Column("last_login_at", sa.DateTime(timezone=True), nullable=True)
+                )
             if "role" in columns:
                 batch_op.drop_column("role")
 
@@ -132,7 +137,8 @@ def _create_users_table_if_missing(inspector: sa.Inspector) -> list[tuple[int, s
 
 def _seed_groups_and_migrate_users(legacy_rows: list[tuple[int, str, str]]) -> None:
     bind = op.get_bind()
-    now_str = _utc_now().replace(tzinfo=None).isoformat(sep=" ")
+    is_sqlite = bind.dialect.name == "sqlite"
+    now_val: object = _utc_now().replace(tzinfo=None).isoformat(sep=" ") if is_sqlite else _utc_now()
 
     def ensure_group(name: str, kind: str, description: str, perms: set[str]) -> int:
         row = bind.execute(
@@ -144,17 +150,18 @@ def _seed_groups_and_migrate_users(legacy_rows: list[tuple[int, str, str]]) -> N
         res = bind.execute(
             sa.text(
                 "INSERT INTO groups (name, kind, description, owner_user_id, created_at, updated_at) "
-                "VALUES (:name, :kind, :description, NULL, :created_at, :updated_at)"
+                "VALUES (:name, :kind, :description, NULL, :created_at, :updated_at) "
+                "RETURNING id"
             ),
             {
                 "name": name,
                 "kind": kind,
                 "description": description,
-                "created_at": now_str,
-                "updated_at": now_str,
+                "created_at": now_val,
+                "updated_at": now_val,
             },
         )
-        group_id = int(res.lastrowid)
+        group_id = int(res.scalar_one())
         for perm in sorted(perms):
             bind.execute(
                 sa.text(
@@ -177,6 +184,14 @@ def _seed_groups_and_migrate_users(legacy_rows: list[tuple[int, str, str]]) -> N
             name, "custom", description, {p.value for p in perms}
         )
 
+    insert_membership_sql = (
+        "INSERT OR IGNORE INTO user_groups (user_id, group_id, assigned_at) "
+        "VALUES (:uid, :gid, :assigned_at)"
+        if is_sqlite
+        else "INSERT INTO user_groups (user_id, group_id, assigned_at) "
+        "VALUES (:uid, :gid, :assigned_at) ON CONFLICT (user_id, group_id) DO NOTHING"
+    )
+
     for user_id, username, old_role in legacy_rows:
         personal = bind.execute(
             sa.text("SELECT id FROM groups WHERE owner_user_id = :uid"),
@@ -186,35 +201,30 @@ def _seed_groups_and_migrate_users(legacy_rows: list[tuple[int, str, str]]) -> N
             res = bind.execute(
                 sa.text(
                     "INSERT INTO groups (name, kind, description, owner_user_id, created_at, updated_at) "
-                    "VALUES (:name, 'personal', :description, :uid, :created_at, :updated_at)"
+                    "VALUES (:name, 'personal', :description, :uid, :created_at, :updated_at) "
+                    "RETURNING id"
                 ),
                 {
                     "name": username,
                     "description": f"Personal group for user {username}",
                     "uid": user_id,
-                    "created_at": now_str,
-                    "updated_at": now_str,
+                    "created_at": now_val,
+                    "updated_at": now_val,
                 },
             )
-            personal_id = int(res.lastrowid)
+            personal_id = int(res.scalar_one())
         else:
             personal_id = int(personal[0])
 
         bind.execute(
-            sa.text(
-                "INSERT OR IGNORE INTO user_groups (user_id, group_id, assigned_at) "
-                "VALUES (:uid, :gid, :assigned_at)"
-            ),
-            {"uid": user_id, "gid": personal_id, "assigned_at": now_str},
+            sa.text(insert_membership_sql),
+            {"uid": user_id, "gid": personal_id, "assigned_at": now_val},
         )
         mapped_group_name = LEGACY_ROLE_TO_GROUP.get(old_role, "employee")
         mapped_group_id = custom_group_ids[mapped_group_name]
         bind.execute(
-            sa.text(
-                "INSERT OR IGNORE INTO user_groups (user_id, group_id, assigned_at) "
-                "VALUES (:uid, :gid, :assigned_at)"
-            ),
-            {"uid": user_id, "gid": mapped_group_id, "assigned_at": now_str},
+            sa.text(insert_membership_sql),
+            {"uid": user_id, "gid": mapped_group_id, "assigned_at": now_val},
         )
 
 
@@ -330,6 +340,16 @@ def upgrade() -> None:
         )
 
     if not inspector.has_table("auth_audit_log"):
+        from edm_auditor.database.models import JsonText
+
+        audit_constraints: list[sa.SchemaItem] = []
+        if bind.dialect.name == "sqlite":
+            audit_constraints.append(
+                sa.CheckConstraint(
+                    "json_valid(details_json)",
+                    name="ck_auth_audit_log_details_json",
+                )
+            )
         op.create_table(
             "auth_audit_log",
             sa.Column("id", sa.Integer(), primary_key=True),
@@ -344,13 +364,10 @@ def upgrade() -> None:
             sa.Column("action", sa.String(50), nullable=False, index=True),
             sa.Column("target_type", sa.String(30), nullable=True),
             sa.Column("target_id", sa.String(100), nullable=True),
-            sa.Column("details_json", sa.Text(), nullable=False, server_default="{}"),
+            sa.Column("details_json", JsonText(), nullable=False, server_default="{}"),
             sa.Column("ip_address", sa.String(64), nullable=True),
-            sa.Column("created_at", sa.DateTime(), nullable=False, index=True),
-            sa.CheckConstraint(
-                "json_valid(details_json)",
-                name="ck_auth_audit_log_details_json",
-            ),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, index=True),
+            *audit_constraints,
         )
 
     _seed_groups_and_migrate_users(legacy_rows)

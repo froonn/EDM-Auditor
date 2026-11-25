@@ -38,16 +38,31 @@ def upgrade() -> None:
 
     if "document_type" in existing:
         # A stored type stays a typed rule; its value becomes a catalog entry if it is new.
-        bind.exec_driver_sql(
-            "INSERT OR IGNORE INTO document_types (code, name) "
-            "SELECT DISTINCT document_type, document_type FROM audit_rules "
-            "WHERE document_type IS NOT NULL AND document_type <> 'unknown'"
-        )
-        bind.exec_driver_sql(
-            "INSERT OR IGNORE INTO rule_document_types (rule_id, document_type_code) "
-            "SELECT id, document_type FROM audit_rules "
-            "WHERE document_type IS NOT NULL AND document_type <> 'unknown'"
-        )
+        if bind.dialect.name == "sqlite":
+            bind.exec_driver_sql(
+                "INSERT OR IGNORE INTO document_types (code, name) "
+                "SELECT DISTINCT document_type, document_type FROM audit_rules "
+                "WHERE document_type IS NOT NULL AND document_type <> 'unknown'"
+            )
+            bind.exec_driver_sql(
+                "INSERT OR IGNORE INTO rule_document_types (rule_id, document_type_code) "
+                "SELECT id, document_type FROM audit_rules "
+                "WHERE document_type IS NOT NULL AND document_type <> 'unknown'"
+            )
+        else:
+            bind.exec_driver_sql(
+                "INSERT INTO document_types (code, name, description, is_active, created_at) "
+                "SELECT DISTINCT document_type, document_type, '', TRUE, CURRENT_TIMESTAMP "
+                "FROM audit_rules "
+                "WHERE document_type IS NOT NULL AND document_type <> 'unknown' "
+                "ON CONFLICT (code) DO NOTHING"
+            )
+            bind.exec_driver_sql(
+                "INSERT INTO rule_document_types (rule_id, document_type_code) "
+                "SELECT id, document_type FROM audit_rules "
+                "WHERE document_type IS NOT NULL AND document_type <> 'unknown' "
+                "ON CONFLICT (rule_id, document_type_code) DO NOTHING"
+            )
         bind.exec_driver_sql(
             "UPDATE audit_rules SET applicability_scope = 'typed', "
             "applicability_confidence = 1.0, applicability_source = 'migration' "
@@ -55,15 +70,17 @@ def upgrade() -> None:
         )
         # A manual rule without a type already applied to every document: keep that meaning.
         # A generated rule never received such a decision, so its scope stays unknown.
+        false_lit = "0" if bind.dialect.name == "sqlite" else "FALSE"
+        true_lit = "1" if bind.dialect.name == "sqlite" else "TRUE"
         bind.exec_driver_sql(
             "UPDATE audit_rules SET applicability_scope = 'universal', "
             "applicability_confidence = 1.0, applicability_source = 'migration' "
-            "WHERE document_type IS NULL AND is_generated = 0"
+            f"WHERE document_type IS NULL AND is_generated = {false_lit}"
         )
         bind.exec_driver_sql(
             "UPDATE audit_rules SET applicability_scope = 'unknown', "
             "applicability_source = 'migration' "
-            "WHERE is_generated = 1 AND document_type IS NULL"
+            f"WHERE is_generated = {true_lit} AND document_type IS NULL"
         )
         # A table rebuild here would fire ON DELETE SET NULL and erase findings' rule links.
         bind.exec_driver_sql("ALTER TABLE audit_rules DROP COLUMN document_type")

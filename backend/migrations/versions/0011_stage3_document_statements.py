@@ -19,6 +19,21 @@ def upgrade() -> None:
         op.add_column("documents", sa.Column("statements_version", sa.String(50), nullable=True))
 
     if not inspector.has_table("document_statements"):
+        from edm_auditor.database.models import JsonText
+
+        constraints: list[sa.SchemaItem] = [
+            sa.CheckConstraint(
+                "start_char >= 0 AND end_char >= start_char",
+                name="ck_document_statements_range",
+            ),
+        ]
+        if bind.dialect.name == "sqlite":
+            constraints.append(
+                sa.CheckConstraint(
+                    "constraint_json IS NULL OR json_valid(constraint_json)",
+                    name="ck_document_statements_constraint_json",
+                )
+            )
         op.create_table(
             "document_statements",
             sa.Column("id", sa.Integer(), primary_key=True),
@@ -31,25 +46,18 @@ def upgrade() -> None:
             ),
             sa.Column("subject", sa.String(255), nullable=False),
             sa.Column("statement_text", sa.Text(), nullable=False),
-            sa.Column("constraint_json", sa.Text(), nullable=True),
+            sa.Column("constraint_json", JsonText(), nullable=True),
             sa.Column("source_quote", sa.Text(), nullable=False),
             sa.Column("start_char", sa.Integer(), nullable=False),
             sa.Column("end_char", sa.Integer(), nullable=False),
             sa.Column("prompt_version", sa.String(50), nullable=False, server_default="1"),
             sa.Column(
                 "created_at",
-                sa.DateTime(),
+                sa.DateTime(timezone=True),
                 nullable=False,
                 server_default=sa.func.current_timestamp(),
             ),
-            sa.CheckConstraint(
-                "start_char >= 0 AND end_char >= start_char",
-                name="ck_document_statements_range",
-            ),
-            sa.CheckConstraint(
-                "constraint_json IS NULL OR json_valid(constraint_json)",
-                name="ck_document_statements_constraint_json",
-            ),
+            *constraints,
         )
 
 

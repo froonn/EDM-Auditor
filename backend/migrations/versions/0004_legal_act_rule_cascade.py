@@ -23,6 +23,22 @@ def _legal_act_ondelete() -> str | None:
 
 
 def _rebuild_rules_table(ondelete: str) -> None:
+    bind = op.get_bind()
+    if bind.dialect.name != "sqlite":
+        inspector = sa.inspect(bind)
+        for fk in inspector.get_foreign_keys("audit_rules"):
+            if fk.get("constrained_columns") == ["legal_act_id"] and fk.get("name"):
+                op.drop_constraint(fk["name"], "audit_rules", type_="foreignkey")
+        op.create_foreign_key(
+            "fk_audit_rules_legal_act_id",
+            "audit_rules",
+            "legal_acts",
+            ["legal_act_id"],
+            ["id"],
+            ondelete=ondelete,
+        )
+        return
+
     columns = [column.name for column in AuditRule.__table__.columns]
     metadata = sa.MetaData()
     Base.metadata.tables["legal_acts"].to_metadata(metadata)

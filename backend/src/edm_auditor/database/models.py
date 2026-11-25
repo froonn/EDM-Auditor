@@ -1,6 +1,8 @@
 """SQLAlchemy models for the EDM-Auditor storage schema."""
 
 from datetime import UTC, datetime
+import json
+from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -13,16 +15,126 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    TypeDecorator,
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.sql.expression import ColumnElement
 
 from .enums import DocumentStatus, GroupKind
 
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+class UtcDateTime(TypeDecorator[datetime]):
+    """Store timestamps as TIMESTAMPTZ in PostgreSQL and always return UTC-aware datetimes."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Any) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
+    def process_result_value(self, value: datetime | None, dialect: Any) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
+
+class JsonText(TypeDecorator[str]):
+    """Store JSON strings as native JSONB in PostgreSQL and validated TEXT in SQLite."""
+
+    impl = Text
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect: Any) -> Any:
+        if dialect.name == "postgresql":
+            return dialect.type_descriptor(JSONB())
+        return dialect.type_descriptor(Text())
+
+    def process_bind_param(self, value: str | dict[str, Any] | list[Any] | None, dialect: Any) -> Any:
+        if value is None:
+            return None
+        if dialect.name == "postgresql":
+            if isinstance(value, str):
+                return json.loads(value)
+            return value
+        if isinstance(value, str):
+            return value
+        return json.dumps(value, ensure_ascii=False)
+
+    def process_result_value(self, value: Any, dialect: Any) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            return value
+        return json.dumps(value, ensure_ascii=False)
+
+
+class VectorColumn(TypeDecorator[Any]):
+    """Store embedding vectors as pgvector ``vector`` in PostgreSQL and JSON TEXT in SQLite."""
+
+    impl = Text
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect: Any) -> Any:
+        if dialect.name == "postgresql":
+            from pgvector.sqlalchemy import Vector
+
+            return dialect.type_descriptor(Vector())
+        return dialect.type_descriptor(Text())
+
+    def process_bind_param(self, value: Any, dialect: Any) -> Any:
+        if value is None:
+            return None
+        if dialect.name == "postgresql":
+            return list(value)
+        if isinstance(value, str):
+            return value
+        return json.dumps(list(value))
+
+    def process_result_value(self, value: Any, dialect: Any) -> Any:
+        if value is None:
+            return None
+        if dialect.name == "postgresql":
+            return tuple(float(x) for x in value)
+        if isinstance(value, str):
+            return tuple(float(x) for x in json.loads(value))
+        return tuple(float(x) for x in value)
+
+
+class _JsonValidExpr(ColumnElement[bool]):
+    """Dialect-aware JSON check: ``json_valid(col)`` on SQLite, ``TRUE`` on PostgreSQL (JSONB)."""
+
+    inherit_cache = True
+
+    def __init__(self, column_name: str, *, nullable: bool = False) -> None:
+        self.column_name = column_name
+        self.nullable = nullable
+
+
+@compiles(_JsonValidExpr)
+def _compile_json_valid_default(element: _JsonValidExpr, compiler: Any, **kw: Any) -> str:
+    if element.nullable:
+        return f"{element.column_name} IS NULL OR json_valid({element.column_name})"
+    return f"json_valid({element.column_name})"
+
+
+@compiles(_JsonValidExpr, "postgresql")
+def _compile_json_valid_postgresql(element: _JsonValidExpr, compiler: Any, **kw: Any) -> str:
+    # Native JSONB already guarantees valid JSON at the database level.
+    return "TRUE"
 
 
 class Base(DeclarativeBase):
@@ -86,7 +198,7 @@ class DocumentType(Base):
     name: Mapped[str] = mapped_column(String(255))
     description: Mapped[str] = mapped_column(Text, default="")
     is_active: Mapped[bool] = mapped_column(default=True)
-    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now)
 
     __table_args__ = (
         CheckConstraint("code <> 'unknown'", name="ck_document_types_code"),
@@ -111,7 +223,7 @@ class DocumentTypeSuggestion(Base):
         ForeignKey("legal_acts.id", ondelete="SET NULL"), nullable=True
     )
     accepted_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now)
 
     __table_args__ = (
         CheckConstraint(
@@ -136,7 +248,7 @@ user_groups = Table(
     ),
     Column(
         "assigned_at",
-        DateTime,
+        UtcDateTime(),
         default=utc_now,
         nullable=False,
     ),
@@ -154,9 +266,9 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(default=True)
     is_super_admin: Mapped[bool] = mapped_column(default=False)
     must_change_password: Mapped[bool] = mapped_column(default=False)
-    created_at: Mapped[datetime] = mapped_column(default=utc_now)
-    updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now)
-    last_login_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now, onupdate=utc_now)
+    last_login_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
 
     documents: Mapped[list["Document"]] = relationship(back_populates="owner")
     groups: Mapped[list["Group"]] = relationship(
@@ -202,8 +314,8 @@ class Group(Base):
     owner_user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=True, unique=True
     )
-    created_at: Mapped[datetime] = mapped_column(default=utc_now)
-    updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now, onupdate=utc_now)
 
     owner: Mapped[User | None] = relationship(
         back_populates="personal_group",
@@ -254,9 +366,9 @@ class UserSession(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(default=utc_now)
-    expires_at: Mapped[datetime] = mapped_column(index=True)
-    revoked_at: Mapped[datetime | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime(), index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
@@ -274,15 +386,16 @@ class AuthAuditLog(Base):
     action: Mapped[str] = mapped_column(String(50), index=True)
     target_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
     target_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    details_json: Mapped[str] = mapped_column(Text, default="{}")
+    details_json: Mapped[str] = mapped_column(JsonText(), default="{}")
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(default=utc_now, index=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now, index=True)
 
     __table_args__ = (
         CheckConstraint(
-            "json_valid(details_json)",
+            _JsonValidExpr("details_json", nullable=False),
             name="ck_auth_audit_log_details_json",
         ),
+        Index("ix_auth_audit_log_action_created_at", "action", "created_at"),
     )
 
 
@@ -307,7 +420,7 @@ class Document(Base):
     status: Mapped[str] = mapped_column(
         String(20), default=DocumentStatus.UPLOADED.value
     )
-    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now)
 
     owner: Mapped[User | None] = relationship(back_populates="documents")
     confirmed_types: Mapped[list[DocumentType]] = relationship(
@@ -373,12 +486,12 @@ class DocumentStatement(Base):
     )
     subject: Mapped[str] = mapped_column(String(255))
     statement_text: Mapped[str] = mapped_column(Text)
-    constraint_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    constraint_json: Mapped[str | None] = mapped_column(JsonText(), nullable=True)
     source_quote: Mapped[str] = mapped_column(Text)
     start_char: Mapped[int] = mapped_column(Integer)
     end_char: Mapped[int] = mapped_column(Integer)
     prompt_version: Mapped[str] = mapped_column(String(50), default="1")
-    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now)
 
     document: Mapped[Document] = relationship(back_populates="statements")
 
@@ -388,7 +501,7 @@ class DocumentStatement(Base):
             name="ck_document_statements_range",
         ),
         CheckConstraint(
-            "constraint_json IS NULL OR json_valid(constraint_json)",
+            _JsonValidExpr("constraint_json", nullable=True),
             name="ck_document_statements_constraint_json",
         ),
     )
@@ -435,7 +548,7 @@ class AuditRule(Base):
     rule_code: Mapped[str] = mapped_column(String(100), unique=True)
     subject: Mapped[str] = mapped_column(String(255))
     constraint_text: Mapped[str] = mapped_column(Text)
-    constraint_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    constraint_json: Mapped[str | None] = mapped_column(JsonText(), nullable=True)
     condition: Mapped[str] = mapped_column(Text, default="")
     applicability_scope: Mapped[str] = mapped_column(String(20), default="unknown")
     applicability_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -467,7 +580,7 @@ class AuditRule(Base):
             name="ck_rules_severity",
         ),
         CheckConstraint(
-            "constraint_json IS NULL OR json_valid(constraint_json)",
+            _JsonValidExpr("constraint_json", nullable=True),
             name="ck_rules_constraint_json",
         ),
         CheckConstraint(
@@ -492,7 +605,7 @@ class RuleExtractionResult(Base):
     rules_accepted: Mapped[int] = mapped_column(Integer, default=0)
     rules_rejected: Mapped[int] = mapped_column(Integer, default=0)
     processing_version: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now)
 
     legal_act: Mapped[LegalAct] = relationship(back_populates="extraction_results")
 
@@ -518,7 +631,7 @@ class AuditReport(Base):
     medium_count: Mapped[int] = mapped_column(Integer, default=0)
     low_count: Mapped[int] = mapped_column(Integer, default=0)
     summary: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now)
 
     document: Mapped[Document] = relationship(back_populates="reports")
     findings: Mapped[list["AuditFinding"]] = relationship(
@@ -545,7 +658,7 @@ class AuditResolution(Base):
     author_name: Mapped[str] = mapped_column(String(255))
     decision: Mapped[str] = mapped_column(String(20))
     comment: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now)
 
     report: Mapped[AuditReport] = relationship(back_populates="resolutions")
     author: Mapped[User | None] = relationship(back_populates="resolutions")
@@ -602,3 +715,33 @@ class AuditFinding(Base):
             name="ck_finding_range",
         ),
     )
+
+
+class RagIndexMetadata(Base):
+    """Metadata key-value pairs describing the stored RAG vector index."""
+
+    __tablename__ = "rag_index_metadata"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+
+
+class RagVector(Base):
+    """Embedded legal-act/rule text chunk persisted in PostgreSQL via pgvector."""
+
+    __tablename__ = "rag_vectors"
+
+    chunk_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    legal_act_id: Mapped[int] = mapped_column(
+        ForeignKey("legal_acts.id", ondelete="CASCADE"), index=True
+    )
+    rule_id: Mapped[int | None] = mapped_column(
+        ForeignKey("audit_rules.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    text: Mapped[str] = mapped_column(Text)
+    chunk_index: Mapped[int] = mapped_column(Integer)
+    start_char: Mapped[int] = mapped_column(Integer)
+    end_char: Mapped[int] = mapped_column(Integer)
+    chunking_version: Mapped[str] = mapped_column(String(50))
+    source_hash: Mapped[str] = mapped_column(String(64), default="")
+    embedding: Mapped[Any] = mapped_column(VectorColumn())

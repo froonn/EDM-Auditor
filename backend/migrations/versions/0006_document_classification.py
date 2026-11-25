@@ -44,16 +44,31 @@ def upgrade() -> None:
             op.add_column("documents", sa.Column(name, column_type, nullable=True))
 
     # Previously stored free-form types stay valid: they become catalog entries.
-    bind.exec_driver_sql(
-        "INSERT OR IGNORE INTO document_types (code, name) "
-        "SELECT DISTINCT classified_type, classified_type FROM documents "
-        "WHERE classified_type IS NOT NULL AND classified_type <> 'unknown'"
-    )
-    bind.exec_driver_sql(
-        "INSERT OR IGNORE INTO document_confirmed_types (document_id, document_type_code) "
-        "SELECT id, classified_type FROM documents "
-        "WHERE classified_type IS NOT NULL AND classified_type <> 'unknown'"
-    )
+    if bind.dialect.name == "sqlite":
+        bind.exec_driver_sql(
+            "INSERT OR IGNORE INTO document_types (code, name) "
+            "SELECT DISTINCT classified_type, classified_type FROM documents "
+            "WHERE classified_type IS NOT NULL AND classified_type <> 'unknown'"
+        )
+        bind.exec_driver_sql(
+            "INSERT OR IGNORE INTO document_confirmed_types (document_id, document_type_code) "
+            "SELECT id, classified_type FROM documents "
+            "WHERE classified_type IS NOT NULL AND classified_type <> 'unknown'"
+        )
+    else:
+        bind.exec_driver_sql(
+            "INSERT INTO document_types (code, name, description, is_active, created_at) "
+            "SELECT DISTINCT classified_type, classified_type, '', TRUE, CURRENT_TIMESTAMP "
+            "FROM documents "
+            "WHERE classified_type IS NOT NULL AND classified_type <> 'unknown' "
+            "ON CONFLICT (code) DO NOTHING"
+        )
+        bind.exec_driver_sql(
+            "INSERT INTO document_confirmed_types (document_id, document_type_code) "
+            "SELECT id, classified_type FROM documents "
+            "WHERE classified_type IS NOT NULL AND classified_type <> 'unknown' "
+            "ON CONFLICT (document_id, document_type_code) DO NOTHING"
+        )
     bind.exec_driver_sql(
         "UPDATE documents SET classification_status = 'classified', classification_source = 'legacy' "
         "WHERE classified_type IS NOT NULL AND classified_type <> 'unknown' "

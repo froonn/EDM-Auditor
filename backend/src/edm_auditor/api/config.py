@@ -6,6 +6,12 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from edm_auditor.database.connection import (
+    DEFAULT_MAX_OVERFLOW,
+    DEFAULT_POOL_SIZE,
+    normalize_database_url,
+)
+
 DEFAULT_DATABASE_URL = "sqlite:///data/edm_auditor.sqlite3"
 DEFAULT_UPLOAD_DIR = Path("data/uploads")
 DEFAULT_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -47,6 +53,8 @@ class ApiSettings:
     initial_admin_username: str | None = None
     initial_admin_email: str | None = None
     initial_admin_password: str | None = None
+    db_pool_size: int = DEFAULT_POOL_SIZE
+    db_max_overflow: int = DEFAULT_MAX_OVERFLOW
 
     @classmethod
     def from_env(cls) -> "ApiSettings":
@@ -80,7 +88,9 @@ class ApiSettings:
             log_file_path = Path(__file__).resolve().parents[3] / "backend" / "data" / "debug.log"
 
         return cls(
-            database_url=environ.get("EDM_DATABASE_URL", DEFAULT_DATABASE_URL),
+            database_url=normalize_database_url(
+                environ.get("EDM_DATABASE_URL", DEFAULT_DATABASE_URL)
+            ),
             upload_dir=Path(environ.get("EDM_UPLOAD_DIR", str(DEFAULT_UPLOAD_DIR))),
             max_upload_bytes=int(
                 environ.get("EDM_MAX_UPLOAD_BYTES", str(DEFAULT_MAX_UPLOAD_BYTES))
@@ -106,4 +116,6 @@ class ApiSettings:
             initial_admin_username=environ.get("EDM_INITIAL_ADMIN_USERNAME") or None,
             initial_admin_email=environ.get("EDM_INITIAL_ADMIN_EMAIL") or None,
             initial_admin_password=environ.get("EDM_INITIAL_ADMIN_PASSWORD") or None,
+            db_pool_size=int(environ.get("EDM_DB_POOL_SIZE", str(DEFAULT_POOL_SIZE))),
+            db_max_overflow=int(environ.get("EDM_DB_MAX_OVERFLOW", str(DEFAULT_MAX_OVERFLOW))),
         )
