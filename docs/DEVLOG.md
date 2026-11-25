@@ -78,6 +78,15 @@
 
 ## Журнал
 
+### 2026-11-25: план перевода проекта на PostgreSQL + `pgvector` (`feature/postgresql-migration`)
+
+- Создана ветка `feature/postgresql-migration` (после влития и пуша `feature/auth-rbac` в `master`)
+  и подготовлен поэтапный план реализации в
+  [`feature-postgresql-migration.md`](feature-postgresql-migration.md): аудит SQLite-зависимостей
+  (`json_valid`, naive `DateTime`, миграции `0001`–`0013`, `alembic.ini`), перенос RAG в `pgvector`
+  с поддержкой `halfvec` HNSW для 3072-мерных эмбеддингов Gemini, готовность к `--workers > 1`,
+  CLI-миграция данных SQLite → PostgreSQL и обновление Docker Compose.
+
 ### 2026-11-25: архивирование плана `feature-auth-rbac.md`, `.gitignore` и `backend/poetry.lock`
 
 - Завершённый план [`archive/feature-auth-rbac.md`](archive/feature-auth-rbac.md) перенесён в
