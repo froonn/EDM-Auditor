@@ -37,7 +37,7 @@ from .permissions import (
     group_permissions,
     parse_permissions,
 )
-from .rate_limit import LoginRateLimiter
+from .rate_limit import DbLoginRateLimiter, LoginRateLimiter
 from .service import (
     authenticate_user,
     change_own_password,
@@ -70,6 +70,7 @@ __all__ = [
     "AuthError",
     "AuthNotFoundError",
     "DEFAULT_CUSTOM_GROUPS",
+    "DbLoginRateLimiter",
     "GroupConflictError",
     "GroupNotEmptyError",
     "InvalidCredentialsError",

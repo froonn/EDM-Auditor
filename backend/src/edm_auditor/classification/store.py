@@ -24,15 +24,20 @@ from .models import (
 logger = logging.getLogger(__name__)
 
 
+def ensure_default_document_types_in_session(session: Session) -> None:
+    """Add missing catalog defaults within an existing transaction."""
+    existing = set(session.scalars(select(DocumentType.code)).all())
+    for item in DEFAULT_DOCUMENT_TYPES:
+        if item.code not in existing:
+            session.add(
+                DocumentType(code=item.code, name=item.name, description=item.description)
+            )
+
+
 def ensure_default_document_types(session_factory: Callable[[], Session]) -> None:
     """Add missing catalog defaults without reviving deactivated types."""
     with session_factory.begin() as session:
-        existing = set(session.scalars(select(DocumentType.code)).all())
-        for item in DEFAULT_DOCUMENT_TYPES:
-            if item.code not in existing:
-                session.add(
-                    DocumentType(code=item.code, name=item.name, description=item.description)
-                )
+        ensure_default_document_types_in_session(session)
 
 
 def active_document_types(session: Session) -> Sequence[DocumentType]:

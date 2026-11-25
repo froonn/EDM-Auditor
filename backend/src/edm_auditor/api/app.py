@@ -15,7 +15,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.responses import JSONResponse
-from sqlalchemy import delete, func, inspect as inspect_schema, select, update
+from sqlalchemy import delete, func, inspect as inspect_schema, select, text as sa_text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, object_session, selectinload
 
@@ -48,7 +48,7 @@ from edm_auditor.audit_engine import (
 from edm_auditor.audit_engine.neural_errors import AuditModelError, DocumentTooLargeForAudit
 from edm_auditor.auth import (
     AuthError,
-    LoginRateLimiter,
+    DbLoginRateLimiter,
     Permission,
     ensure_initial_super_admin,
 )
@@ -72,7 +72,7 @@ from edm_auditor.classification import (
 from edm_auditor.classification.store import (
     DocumentClassificationService,
     document_type_options,
-    ensure_default_document_types,
+    ensure_default_document_types_in_session,
     override_classification,
     record_type_suggestion,
     stored_classification,
@@ -227,10 +227,16 @@ def create_app(
         Base.metadata.create_all(engine)
         _require_current_schema(engine)
         session_factory = create_session_factory(engine)
-    ensure_default_document_types(session_factory)
-    with session_factory.begin() as auth_session:
+    bound_engine = engine if engine is not None else getattr(session_factory, "kw", {}).get("bind")
+    use_pgvector = bound_engine is not None and bound_engine.dialect.name == "postgresql"
+
+    with session_factory.begin() as startup_session:
+        if use_pgvector:
+            # Serialize startup seeding across concurrent Uvicorn workers.
+            startup_session.execute(sa_text("SELECT pg_advisory_xact_lock(728391045)"))
+        ensure_default_document_types_in_session(startup_session)
         ensure_initial_super_admin(
-            auth_session,
+            startup_session,
             username=config.initial_admin_username,
             email=config.initial_admin_email,
             password=config.initial_admin_password,
@@ -252,10 +258,7 @@ def create_app(
     )
     app.state.settings = config
     app.state.session_factory = session_factory
-    app.state.login_rate_limiter = LoginRateLimiter()
-
-    bound_engine = engine if engine is not None else getattr(session_factory, "kw", {}).get("bind")
-    use_pgvector = bound_engine is not None and bound_engine.dialect.name == "postgresql"
+    app.state.login_rate_limiter = DbLoginRateLimiter(session_factory)
 
     def rebuild_rag_index() -> None:
         model_settings = ModelSettings.from_toml(

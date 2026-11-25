@@ -78,6 +78,15 @@
 
 ## Журнал
 
+### 2026-11-25: этап 4 перехода на PostgreSQL — готовность к `--workers > 1` и `DbLoginRateLimiter` (`feature/postgresql-migration`)
+
+- В `backend/src/edm_auditor/auth/rate_limit.py` добавлен `DbLoginRateLimiter`, опирающийся на
+  таблицу `auth_audit_log` (общий лимит неудачных попыток входа между всеми воркерами API,
+  учитывающий вход по логину и email).
+- Стартовая инициализация в `create_app` (`ensure_default_document_types_in_session` и
+  `ensure_initial_super_admin`) объединена в одну транзакцию с `pg_advisory_xact_lock` на
+  PostgreSQL для исключения гонок при параллельном запуске нескольких воркеров.
+
 ### 2026-11-25: этап 3 перехода на PostgreSQL — `PgVectorStore` на `pgvector` и RAG (`feature/postgresql-migration`)
 
 - Реализовано векторное хранилище `PgVectorStore` (`backend/src/edm_auditor/rag/pg_vector_store.py`)
