@@ -6,7 +6,8 @@
 
 Курсовой проект БГУИР: аудит электронных документов на соответствие законодательству
 Республики Беларусь. Обзор и запуск описаны в корневом [`README.md`](../README.md), требования в
-[`TASK.md`](TASK.md), API в [`backend/README.md`](../backend/README.md), отладка в [`DEBUG.md`](DEBUG.md).
+[`TASK.md`](TASK.md), схема БД в [`DATABASE.md`](DATABASE.md), API в
+[`backend/README.md`](../backend/README.md), отладка в [`DEBUG.md`](DEBUG.md).
 Планы завершённых этапов лежат в [`archive/`](archive/) и не обновляются. Требования к диплому собраны в
 [`DIPLOMA.md`](DIPLOMA.md).
 
@@ -32,6 +33,13 @@
   `employee`, `auditor`, `lawyer`, `admin`), потолок прав, `must_change_password`, изоляция документов (`404`
   при IDOR), резолюции аудиторов (`audit_resolutions`), журнал безопасности (`auth_audit_log`) и безопасное
   логирование;
+- фоновые задачи и прогресс-бар (`edm_auditor.jobs`): очередь на PostgreSQL (`background_jobs`,
+  `FOR UPDATE SKIP LOCKED`, `heartbeat_at` и автовосстановление просроченных задач), отдельный
+  сервис `worker` в Docker и встроенный режим `embedded` локально, REST API `/api/jobs*` и
+  SSE-поток `/api/jobs/{id}/events`, кооперативная отмена (свои задачи — автору, любые —
+  `admin`/`super-admin`), инкрементальная публикация правил НПА по чанкам с дозапуском
+  незавершённых фрагментов и межпроцессный ограничитель скорости (`ProviderRateLimiter`, ретраи
+  `429`/`503` с учётом `Retry-After`);
 - оценка качества извлечения и аудита на размеченном наборе, см.
   [`backend/evaluation/README.md`](../backend/evaluation/README.md).
 
@@ -40,9 +48,10 @@
 меню пользователя, список и загрузка документов (с колонкой «Автор» и фильтром ожидания аудита для
 проверяющих), подтверждение типа, настройка и предпросмотр аудита, экран аудита с подсветкой нарушений,
 карточками, резолюциями аудитора и блоком извлечённых положений документа (FR-2), управление НПА, правилами и
-типами документов (read-only для `auditor`), админ-панели `/users` (с журналом безопасности и передачей
-`super-admin`) и `/groups` (раздельно кастомные и личные группы), выгрузка отчёта в HTML. Swagger UI на
-`/docs` для работы больше не нужен.
+типами документов (read-only для `auditor`), живой прогресс-бар фоновых задач (`JobProgressCard` по SSE с
+отменой и повтором), индикатор активных задач в шапке и раздел `/jobs` (доступен и `employee` по своим
+документам), админ-панели `/users` (с журналом безопасности и передачей `super-admin`) и `/groups` (раздельно
+кастомные и личные группы), выгрузка отчёта в HTML. Swagger UI на `/docs` для работы больше не нужен.
 
 **Запуск на защите:** `docker compose up --build -d`, интерфейс на <http://localhost:8088>, см.
 [`docker.md`](docker.md).
@@ -75,6 +84,13 @@
 [`docker.md`](docker.md).
 
 ## Журнал
+
+### 2026-11-27: справочник схемы базы данных `docs/DATABASE.md`
+
+- Создан актуальный справочник [`DATABASE.md`](DATABASE.md) с описанием всех 24 таблиц БД
+  (колонки, типы PostgreSQL/SQLite, внешние ключи, `CHECK`-ограничения, частичные уникальные и
+  HNSW-индексы), двумя ER-диаграммами Mermaid и сводной таблицей миграций Alembic (`0001`–`0015`);
+  добавлена ссылка в [`README.md`](../README.md).
 
 ### 2026-11-27: хронологическая нумерация архивных планов в `docs/archive/`
 
@@ -136,7 +152,7 @@
 ### 2026-11-27: план реализации фоновых задач и прогресс-бара (`feature/background-jobs`)
 
 - Создана ветка `feature/background-jobs` и добавлен поэтапный план
-  [`feature-background-jobs.md`](feature-background-jobs.md): PostgreSQL-очередь задач
+  [`archive/14-feature-background-jobs.md`](archive/14-feature-background-jobs.md): PostgreSQL-очередь задач
   (`FOR UPDATE SKIP LOCKED`), отдельный сервис `worker` в Docker и `embedded`-режим локально,
   прогресс в реальном времени через SSE + fallback на polling, кооперативная отмена (свои задачи —
   автору запуска, любые — `admin`/`super-admin`), доступность `/jobs` для `employee` по своим

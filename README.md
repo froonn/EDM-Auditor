@@ -169,6 +169,7 @@ cd frontend && npm test
 | [`docs/DEVLOG.md`](docs/DEVLOG.md)                           | Текущее состояние, известные проблемы и журнал изменений |
 | [`docs/TODO.md`](docs/TODO.md)                               | Оставшиеся и отложенные задачи                           |
 | [`docs/DIPLOMA.md`](docs/DIPLOMA.md)                         | Что перенесено в дипломный проект                        |
+| [`docs/DATABASE.md`](docs/DATABASE.md)                       | Схема БД (24 таблицы, ER-диаграммы, ограничения, миграции)|
 | [`docs/docker.md`](docs/docker.md)                           | Запуск через Docker Compose                              |
 | [`docs/DEBUG.md`](docs/DEBUG.md)                             | Работа с API через `curl` и отладка                      |
 | [`docs/model-configuration.md`](docs/model-configuration.md) | Модели, пресеты и лимиты                                 |

@@ -86,6 +86,10 @@ The API loads `.env` automatically. Variables already set in the shell take prec
 | `EDM_INITIAL_ADMIN_USERNAME`  | none                                 | Optional idempotent bootstrap `super-admin` username         |
 | `EDM_INITIAL_ADMIN_EMAIL`     | none                                 | Optional idempotent bootstrap `super-admin` email            |
 | `EDM_INITIAL_ADMIN_PASSWORD`  | none                                 | Optional idempotent bootstrap `super-admin` password         |
+| `EDM_JOB_EXECUTION_MODE`      | `embedded`                           | Background jobs mode: `embedded` (local thread), `worker` (Docker service), `inline` |
+| `EDM_JOB_POLL_INTERVAL_SECONDS` | `1.0`                              | Worker queue polling interval in seconds                     |
+| `EDM_JOB_LEASE_TIMEOUT_SECONDS` | `120.0`                            | Stale heartbeat recovery timeout in seconds                  |
+| `EDM_WORKER_CONCURRENCY`      | `1`                                  | Number of concurrent worker threads in `edm_auditor.jobs.worker` |
 
 Models, limits and presets are described in
 [`docs/model-configuration.md`](../docs/model-configuration.md).
@@ -138,7 +142,7 @@ header.
 | `POST /api/documents/{id}/classify`        | Determine the document type again              |
 | `PATCH /api/documents/{id}/classification` | Confirm the document types manually            |
 | `POST /api/documents/{id}/audit/preview`   | Show the rules an audit would use              |
-| `POST /api/documents/{id}/audit`                             | Run an audit                                   |
+| `POST /api/documents/{id}/audit`                             | Run an audit (`?background=true` returns `202` `JobResponse`) |
 | `GET /api/documents/{id}/report`                             | Latest report, or the one set by `report_id`   |
 | `PATCH /api/documents/{id}/statements/{statement_id}/link`   | Manually link or unlink a statement to a rule  |
 | `GET /api/reports`                                           | List reports, paginated. Filter: `document_id` |
@@ -146,6 +150,20 @@ header.
 | `GET /api/reports/{id}/resolutions`        | Auditor resolutions history for the report     |
 | `POST /api/reports/{id}/resolutions`       | Record an auditor resolution (`resolutions.write`) |
 | `GET /api/reports/{id}/export`             | Download the report as a file, see below       |
+
+### Background jobs
+
+Long-running operations (`POST /api/legal-acts/upload`, `POST /api/legal-acts/{id}/reprocess`,
+`POST /api/documents/{id}/audit`, `POST /api/documents/{id}/statements/extract`) accept
+`?background=true` and return `202 Accepted` with a persistent job record.
+
+| Method and path               | Purpose                                                                |
+|-------------------------------|------------------------------------------------------------------------|
+| `GET /api/jobs`               | List visible jobs (filters: `status`, `active_only`, `job_type`, `target_type`, `target_id`) |
+| `GET /api/jobs/{id}`          | Job status, progress (`current`/`total`/`percent`), stage, result, and `can_cancel`/`can_retry` |
+| `GET /api/jobs/{id}/events`   | Server-Sent Events (`text/event-stream`) stream of live progress updates |
+| `POST /api/jobs/{id}/cancel`  | Cooperatively cancel own job (or any visible job for admins)           |
+| `POST /api/jobs/{id}/retry`   | Re-enqueue a failed or cancelled job (resumes unfinished legal-act chunks by default) |
 
 ### Authentication, users, and groups
 

@@ -1,7 +1,7 @@
 # План реализации фоновых задач и прогресс-бара (`feature/background-jobs`)
 
 Ветка: `feature/background-jobs` (ответвлена от `master` на `855c8aa`).
-Основание: раздел «Фоновые задачи и масштабирование на большие НПА» в [`DIPLOMA.md`](DIPLOMA.md).
+Основание: раздел «Фоновые задачи и масштабирование на большие НПА» в [`DIPLOMA.md`](../DIPLOMA.md).
 
 ---
 
@@ -142,8 +142,8 @@
 
 ### Этап 1. Модель данных, миграция и ядро очереди задач (`edm_auditor.jobs`)
 
-- Добавить `JobStatus`, `JobType`, `JobTargetType` в [`database/enums.py`](../backend/src/edm_auditor/database/enums.py).
-- Добавить ORM-модели `BackgroundJob` и `ProviderRateLimit` в [`database/models.py`](../backend/src/edm_auditor/database/models.py).
+- Добавить `JobStatus`, `JobType`, `JobTargetType` в [`database/enums.py`](../../backend/src/edm_auditor/database/enums.py).
+- Добавить ORM-модели `BackgroundJob` и `ProviderRateLimit` в [`database/models.py`](../../backend/src/edm_auditor/database/models.py).
 - Создать Alembic-миграцию `backend/migrations/versions/0015_background_jobs.py` (совместимую с
   PostgreSQL и SQLite) и обновить `_require_current_schema` в `api/app.py`.
 - Создать пакет `backend/src/edm_auditor/jobs/`:
@@ -162,13 +162,13 @@
 
 ### Этап 2. Управляемый Rate Limiter, устойчивые ретраи `429`/`503` и прогресс в движках
 
-- Расширить `ModelConfig` в [`model_config.py`](../backend/src/edm_auditor/model_config.py) и
-  [`backend/config/models.toml`](../backend/config/models.toml) полями:
+- Расширить `ModelConfig` в [`model_config.py`](../../backend/src/edm_auditor/model_config.py) и
+  [`backend/config/models.toml`](../../backend/config/models.toml) полями:
   - `requests_per_minute: float = 0.0` (0 = без ограничения; для `google-ai-studio` задать безопасное
     значение по умолчанию, например `14.0`, переопределяемое в `models.toml`);
   - `retry_max_wait_seconds: float = 60.0` (потолок задержки ретрая);
   - `retry_attempts` (для `google-ai-studio` увеличить по умолчанию до `5` с экспоненциальным backoff).
-- Обновить [`model_providers.py`](../backend/src/edm_auditor/model_providers.py):
+- Обновить [`model_providers.py`](../../backend/src/edm_auditor/model_providers.py):
   - подключить опциональный `rate_limiter` и контекст текущей задачи (`contextvars` — без ломки
     сигнатур протоколов провайдеров!);
   - извлекать `Retry-After` (OpenAI-compatible `HTTPError.headers`) и задержку ретрая из Google API
@@ -187,9 +187,9 @@
     обработанные** фрагменты;
   - при отмене корректно переводить `legal_act.processing_status` в `partial` (если есть обработанные
     чанки) или `uploaded` (если 0), и пересобирать RAG-индекс по уже опубликованным правилам.
-- Обновить [`extractors.py`](../backend/src/edm_auditor/audit_engine/extractors.py),
-  [`matching.py`](../backend/src/edm_auditor/audit_engine/matching.py) и
-  [`persistence.py`](../backend/src/edm_auditor/audit_engine/persistence.py):
+- Обновить [`extractors.py`](../../backend/src/edm_auditor/audit_engine/extractors.py),
+  [`matching.py`](../../backend/src/edm_auditor/audit_engine/matching.py) и
+  [`persistence.py`](../../backend/src/edm_auditor/audit_engine/persistence.py):
   - добавить опциональные `progress_callback` и `cancel_check` в `ChunkedStatementExtractor`,
     `RuleMatcher.match` и `AuditPersistence.audit_document` / `extract_document_statements`;
   - при отмене аудита восстанавливать `Document.status` (в `audited`, если есть прошлый отчёт, иначе
@@ -199,7 +199,7 @@
 
 ### Этап 3. REST API `/api/jobs`, SSE-поток, интеграция с эндпоинтами и RBAC
 
-- Добавить настройки в [`api/config.py`](../backend/src/edm_auditor/api/config.py):
+- Добавить настройки в [`api/config.py`](../../backend/src/edm_auditor/api/config.py):
   - `EDM_JOB_EXECUTION_MODE` (`embedded` по умолчанию локально, `worker` в Docker `backend`, `inline`
     для синхронной отладки);
   - `EDM_JOB_POLL_INTERVAL_SECONDS` (по умолчанию `1.0`);
@@ -244,11 +244,11 @@
 
 ### Этап 4. Docker Compose и Nginx (поддержка воркера и SSE)
 
-- В [`docker-compose.yml`](../docker-compose.yml):
+- В [`docker-compose.yml`](../../docker-compose.yml):
   - добавить сервис `worker` (на том же `./backend`, `command: ["python", "-m", "edm_auditor.jobs.worker"]`,
     `depends_on: postgres: service_healthy`, общий том `edm-data` и `backend/.env`);
   - для сервиса `backend` задать `EDM_JOB_EXECUTION_MODE: worker`.
-- В [`frontend/docker/nginx.conf`](../frontend/docker/nginx.conf):
+- В [`frontend/docker/nginx.conf`](../../frontend/docker/nginx.conf):
   - добавить отдельный `location ~ ^/api/jobs/[0-9]+/events$` с `proxy_buffering off`,
     `proxy_cache off`, `proxy_http_version 1.1`, `proxy_set_header Connection ""`,
     `proxy_read_timeout 3600s` (чтобы SSE-события не буферизовались и не обрывались).
@@ -258,10 +258,10 @@
 ### Этап 5. Фронтенд: прогресс-бар, SSE, отмена и экран «Задачи»
 
 - Обновить типы и клиент API:
-  - [`frontend/src/api/types.ts`](../frontend/src/api/types.ts), [`endpoints.ts`](../frontend/src/api/endpoints.ts):
+  - [`frontend/src/api/types.ts`](../../frontend/src/api/types.ts), [`endpoints.ts`](../../frontend/src/api/endpoints.ts):
     методы `api.jobs.list`, `get`, `cancel`, `retry`, `eventsUrl`, а также `background: true` для
     `legalActs.upload`, `legalActs.reprocess`, `documents.audit`.
-  - [`frontend/src/features/queries.ts`](../frontend/src/features/queries.ts): ключи `jobs`,
+  - [`frontend/src/features/queries.ts`](../../frontend/src/features/queries.ts): ключи `jobs`,
     `activeJobs`, хук `useJobStream(jobId)` (SSE `EventSource` с fallback на polling при ошибке или
     отсутствии `EventSource` в jsdom-тестах) и автоматической инвалидацией кеша каталога/документа
     при завершении задачи.
@@ -271,29 +271,29 @@
     кнопка «Повторить» при ошибке/отмене, ссылка на результат после завершения).
   - Сохранить `LongOperation.tsx` для коротких синхронных операций (например, классификация/превью).
 - Интеграция в существующие экраны:
-  - [`LegalActsPage.tsx`](../frontend/src/features/legalActs/LegalActsPage.tsx): загрузка НПА через
+  - [`LegalActsPage.tsx`](../../frontend/src/features/legalActs/LegalActsPage.tsx): загрузка НПА через
     `background=true`, отображение `JobProgressCard` сразу после постановки в очередь, живое
     отображение прогресса в строке таблицы для НПА в статусах `queued`/`processing`.
-  - [`LegalActPage.tsx`](../frontend/src/features/legalActs/LegalActPage.tsx): подхват активной
+  - [`LegalActPage.tsx`](../../frontend/src/features/legalActs/LegalActPage.tsx): подхват активной
     задачи при открытии/перезагрузке страницы, фоновая переобработка (всего акта, сбойных/незавершённых
     фрагментов, одного фрагмента), живое обновление таблицы диагностики по мере обработки чанков,
     кнопка «Отменить обработку».
-  - [`AuditRunner.tsx`](../frontend/src/features/audit/AuditRunner.tsx), `AuditConfigPage.tsx`,
+  - [`AuditRunner.tsx`](../../frontend/src/features/audit/AuditRunner.tsx), `AuditConfigPage.tsx`,
     `AuditPage.tsx`: запуск аудита в фоне, показ `JobProgressCard` с этапами («Извлечение положений
     2/5» → «Проверка правил 3/4») и кнопкой «Отменить», автоматический переход на готовый отчёт после
     завершения (и подхват активной задачи после перезагрузки страницы).
-  - [`DocumentsPage.tsx`](../frontend/src/features/documents/DocumentsPage.tsx): отображение
+  - [`DocumentsPage.tsx`](../../frontend/src/features/documents/DocumentsPage.tsx): отображение
     прогресса для документов в `processing` и автообновление списка по завершении.
 - Глобальный трекер и страница `/jobs`:
-  - Добавить пункт меню и маршрут `/jobs` («Задачи») в [`routes.tsx`](../frontend/src/app/routes.tsx)
+  - Добавить пункт меню и маршрут `/jobs` («Задачи») в [`routes.tsx`](../../frontend/src/app/routes.tsx)
     (доступен всем пользователям с `reports.read`, включая `employee`: сотрудники видят в нём только
     задачи по своим документам в режиме чтения) и компактный индикатор активных задач (бейдж со
-    спиннером и счётчиком) в [`AppLayout.tsx`](../frontend/src/app/AppLayout.tsx).
+    спиннером и счётчиком) в [`AppLayout.tsx`](../../frontend/src/app/AppLayout.tsx).
   - Реализовать `frontend/src/features/jobs/JobsPage.tsx`: список всех доступных пользователю задач,
     фильтры по статусу и типу, автор запуска, прогресс-бары, ссылки на НПА/документ/отчёт, действия
     «Отменить» (по `can_cancel`) и «Повторить» (по `can_retry`).
-  - Добавить все строки интерфейса в [`frontend/src/i18n/ru.ts`](../frontend/src/i18n/ru.ts) и статус
-    `queued`/`cancelled` в [`badges.tsx`](../frontend/src/components/badges.tsx).
+  - Добавить все строки интерфейса в [`frontend/src/i18n/ru.ts`](../../frontend/src/i18n/ru.ts) и статус
+    `queued`/`cancelled` в [`badges.tsx`](../../frontend/src/components/badges.tsx).
 - Написать/обновить тесты Vitest (`jobs.test.tsx`, `legalActs.test.tsx`, `auditPage.test.tsx`,
   `configPage.test.tsx`).
 
@@ -309,8 +309,8 @@
   - отмену задачи в процессе и дозапуск незавершённых фрагментов;
   - фоновый аудит документа и автоматическое открытие отчёта;
   - проверку Python 3.13 импортов всех модулей в контейнере.
-- Обновить [`DIPLOMA.md`](DIPLOMA.md), [`docker.md`](docker.md), [`backend/README.md`](../backend/README.md),
-  [`DEVLOG.md`](DEVLOG.md) и `backend/poetry.lock` (при изменении зависимостей — новых внешних
+- Обновить [`DIPLOMA.md`](../DIPLOMA.md), [`docker.md`](../docker.md), [`backend/README.md`](../../backend/README.md),
+  [`DEVLOG.md`](../DEVLOG.md) и `backend/poetry.lock` (при изменении зависимостей — новых внешних
   зависимостей не требуется).
 
 ---

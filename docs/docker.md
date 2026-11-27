@@ -7,11 +7,12 @@
 
 ## Состав
 
-| Сервис     | Образ                                           | Что делает                                                                  |
-|------------|-------------------------------------------------|-----------------------------------------------------------------------------|
-| `postgres` | `pgvector/pgvector:pg17`                        | PostgreSQL 17 + `pgvector` (основная БД и векторный индекс RAG, `127.0.0.1:5432`) |
-| `backend`  | [`backend/Dockerfile`](../backend/Dockerfile)   | Применяет миграции Alembic и запускает API (`uvicorn --workers 2`)          |
-| `frontend` | [`frontend/Dockerfile`](../frontend/Dockerfile) | Nginx отдаёт собранный интерфейс и передаёт `/api` бэкенду                  |
+| Сервис     | Образ                                           | Что делает                                                                                  |
+|------------|-------------------------------------------------|---------------------------------------------------------------------------------------------|
+| `postgres` | `pgvector/pgvector:pg17`                        | PostgreSQL 17 + `pgvector` (основная БД, очередь задач и индекс RAG, `127.0.0.1:5432`)      |
+| `backend`  | [`backend/Dockerfile`](../backend/Dockerfile)   | Применяет миграции Alembic и запускает API (`uvicorn --workers 2`, `EDM_JOB_EXECUTION_MODE=worker`) |
+| `worker`   | [`backend/Dockerfile`](../backend/Dockerfile)   | Фоновый обработчик `python -m edm_auditor.jobs.worker` для извлечения правил НПА и аудитов  |
+| `frontend` | [`frontend/Dockerfile`](../frontend/Dockerfile) | Nginx отдаёт интерфейс, проксирует `/api` и SSE-поток `/api/jobs/*/events` без буферизации  |
 
 База данных и векторный индекс хранятся в томе `edm-pgdata`, а загруженные файлы (`uploads/`) и
 журнал `debug.log` — в томе `edm-data`; оба тома сохраняются между перезапусками. Сервер API в
@@ -43,6 +44,7 @@ docker compose up --build -d
 - `EDM_PORT=9000 docker compose up --build -d` — внешний порт веб-интерфейса;
 - `EDM_PG_PORT=5433` — локальный порт PostgreSQL на `127.0.0.1` (по умолчанию `5432`);
 - `EDM_WORKERS=4` — количество воркеров Uvicorn (по умолчанию `2`);
+- `EDM_WORKER_CONCURRENCY=2` — число параллельных потоков фонового обработчика `worker` (по умолчанию `1`);
 - `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` — реквизиты PostgreSQL.
 
 При публикации за HTTPS-прокси задайте в `backend/.env`:
