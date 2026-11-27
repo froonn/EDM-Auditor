@@ -76,6 +76,14 @@
 
 ## Журнал
 
+### 2026-11-27: план реализации фоновых задач и прогресс-бара (`feature/background-jobs`)
+
+- Создана ветка `feature/background-jobs` и добавлен поэтапный план
+  [`feature-background-jobs.md`](feature-background-jobs.md): PostgreSQL-очередь задач
+  (`FOR UPDATE SKIP LOCKED`), отдельный сервис `worker` в Docker и `embedded`-режим локально,
+  прогресс в реальном времени через SSE + fallback на polling, кооперативная отмена,
+  инкрементальное сохранение правил больших НПА, управляемый rate limiter и ретраи при `429`/`503`.
+
 ### 2026-11-25: архивирование плана `feature-postgresql-migration.md` и обновление `backend/poetry.lock`
 
 - Завершённый план [`archive/feature-postgresql-migration.md`](archive/feature-postgresql-migration.md)
