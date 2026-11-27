@@ -76,6 +76,14 @@
 
 ## Журнал
 
+### 2026-11-27: сервис `worker` в Docker Compose и SSE-прокси в Nginx
+
+- В `docker-compose.yml` добавлен отдельный сервис `worker` (`python -m edm_auditor.jobs.worker`),
+  а сервису `backend` задан `EDM_JOB_EXECUTION_MODE=worker`.
+- В `frontend/docker/nginx.conf` добавлен отдельный блок для `^/api/jobs/[0-9]+/events$` с
+  `proxy_buffering off` и `proxy_read_timeout 3600s` для потоковой доставки SSE-прогресса;
+  переменные очереди задокументированы в `backend/.env.example`.
+
 ### 2026-11-27: REST API `/api/jobs`, SSE-прогресс, `?background=true` и RBAC
 
 - Добавлен роутер `api/jobs_routes.py`: `GET /api/jobs`, `GET /api/jobs/{id}`, SSE-поток

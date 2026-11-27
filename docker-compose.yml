@@ -30,12 +30,33 @@ services:
     environment:
       EDM_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-edm}:${POSTGRES_PASSWORD:-edm}@postgres:5432/${POSTGRES_DB:-edm_auditor}
       EDM_WORKERS: ${EDM_WORKERS:-2}
+      EDM_JOB_EXECUTION_MODE: worker
     volumes:
       # Uploaded files and the request log; kept between restarts.
       - edm-data:/app/data
     depends_on:
       postgres:
         condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build: ./backend
+    command: ["python", "-m", "edm_auditor.jobs.worker"]
+    env_file:
+      - path: backend/.env
+        required: true
+    environment:
+      EDM_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-edm}:${POSTGRES_PASSWORD:-edm}@postgres:5432/${POSTGRES_DB:-edm_auditor}
+      EDM_WORKER_CONCURRENCY: ${EDM_WORKER_CONCURRENCY:-1}
+      EDM_JOB_POLL_INTERVAL_SECONDS: ${EDM_JOB_POLL_INTERVAL_SECONDS:-1}
+      EDM_JOB_LEASE_TIMEOUT_SECONDS: ${EDM_JOB_LEASE_TIMEOUT_SECONDS:-120}
+    volumes:
+      - edm-data:/app/data
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      disable: true
     restart: unless-stopped
 
   frontend:
