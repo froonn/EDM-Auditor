@@ -95,10 +95,14 @@ from edm_auditor.database.models import (
 )
 from edm_auditor.document_parser import parse_document
 from edm_auditor.document_parser.exceptions import DocumentParserError
+from edm_auditor.jobs.legal_act_processor import (
+    LegalActProcessor,
+    modified_rule_fields as _modified_rule_fields,
+    with_modified_fields as _with_modified_fields,
+)
 from edm_auditor.legal_structure import (
     STRUCTURE_VERSION,
     chunk_legal_act,
-    parse_legal_act,
 )
 from edm_auditor.model_config import ModelSettings, detect_source_language
 from edm_auditor.model_providers import (
@@ -392,6 +396,12 @@ def create_app(
         except ClassificationModelError as exc:
             raise _classification_error(exc) from exc
 
+    legal_act_processor = LegalActProcessor(
+        session_factory,
+        rule_extractor,
+        model_settings,
+    )
+
     def process_legal_act(
         legal_act_id: int,
         *,
@@ -399,385 +409,12 @@ def create_app(
         target_chunk_id: str | None = None,
     ) -> None:
         """Extract, validate, and publish generated rules while preserving manual edits."""
-        with session_factory() as session:
-            legal_act = session.get(LegalAct, legal_act_id)
-            if legal_act is None:
-                raise ApiError(404, "legal_act_not_found", "Legal act does not exist")
-            source_text = legal_act.article_text
-            source_code = legal_act.code
-            source_title = legal_act.title
-            catalog = document_type_options(session)
-            existing_diagnostics = {
-                item.chunk_id: item.status
-                for item in session.scalars(
-                    select(RuleExtractionResult).where(
-                        RuleExtractionResult.legal_act_id == legal_act_id
-                    )
-                ).all()
-            }
-        catalog_codes = {item.code for item in catalog}
-
-        source_language = model_settings.processing.source_language
-        if source_language == "auto":
-            source_language = detect_source_language(source_text)
-        structure = parse_legal_act(source_text)
-        # Whole units with their headings as context replace overlapping chunks.
-        chunks = chunk_legal_act(
-            structure,
-            legal_act_id=legal_act_id,
-            max_chars=model_settings.processing.chunking.max_chars,
+        legal_act_processor.process(
+            legal_act_id,
+            only_failed=only_failed,
+            target_chunk_id=target_chunk_id,
+            chunker=chunk_legal_act,
         )
-        partial_reprocess = only_failed or target_chunk_id is not None
-        if target_chunk_id is not None:
-            selected_chunk_ids = {target_chunk_id}
-        elif only_failed:
-            selected_chunk_ids = {
-                cid for cid, status in existing_diagnostics.items() if status in {"failed", "partial"}
-            }
-        else:
-            selected_chunk_ids = {chunk.chunk_id for chunk in chunks}
-
-        processing_version = model_settings.processing.processing_version
-        with session_factory.begin() as session:
-            legal_act = session.get(LegalAct, legal_act_id)
-            legal_act.processing_status = "processing"
-            legal_act.processing_version = processing_version
-            legal_act.chunks_total = len(chunks)
-            if not partial_reprocess:
-                legal_act.chunks_processed = 0
-                legal_act.rules_accepted = 0
-                legal_act.rules_rejected = 0
-                session.execute(
-                    delete(RuleExtractionResult).where(
-                        RuleExtractionResult.legal_act_id == legal_act_id
-                    )
-                )
-            elif selected_chunk_ids:
-                session.execute(
-                    delete(RuleExtractionResult).where(
-                        RuleExtractionResult.legal_act_id == legal_act_id,
-                        RuleExtractionResult.chunk_id.in_(selected_chunk_ids),
-                    )
-                )
-
-        validated_rules: list[dict[str, object]] = []
-        provider_failures = 0
-        model_failure: Exception | None = None
-        called_chunks = 0
-        for chunk_index, chunk in enumerate(chunks):
-            if chunk.chunk_id not in selected_chunk_ids:
-                continue
-            if called_chunks:
-                delay = model_settings.extractor.inter_chunk_delay_seconds
-                if delay:
-                    time.sleep(delay)
-            called_chunks += 1
-            chunk_rules: list[dict[str, object]] = []
-            chunk_error: RuleValidationError | None = None
-            rejected_rules = 0
-            first_rejection_code: str | None = None
-            rejection_messages: list[str] = []
-            skipped_messages: list[str] = []
-            try:
-                if hasattr(rule_extractor, "last_skipped_norms"):
-                    rule_extractor.last_skipped_norms = ()
-                raw_response = rule_extractor.extract_rules(
-                    chunk.text,
-                    source_language=source_language,
-                    source_location=chunk.chunk_id,
-                    document_types=catalog,
-                    legal_act_title=source_title,
-                    context=chunk.context_text,
-                )
-                if isinstance(raw_response, dict):
-                    raw_extracted = raw_response.get("rules", ())
-                    skipped_norms = raw_response.get("skipped_norms", ())
-                else:
-                    raw_extracted = raw_response
-                    skipped_norms = getattr(rule_extractor, "last_skipped_norms", ())
-                for skipped in skipped_norms or ():
-                    if isinstance(skipped, dict):
-                        s_quote = str(skipped.get("source_quote", "")).strip()
-                        s_reason = str(skipped.get("reason", "")).strip()
-                        if s_quote or s_reason:
-                            skipped_messages.append(
-                                f"skipped: «{s_quote}» ({s_reason})" if s_quote and s_reason else f"skipped: {s_quote or s_reason}"
-                            )
-                for item in raw_extracted:
-                    try:
-                        if not isinstance(item, dict):
-                            raise RuleValidationError("invalid_schema", "provider returned a non-object rule")
-                        rule_fields, model_applicability, suggestion = split_generated_rule(item, catalog_codes)
-                        normalized = validate_generated_rule(
-                            rule_fields,
-                            source_text=chunk.text,
-                            source_language=source_language,
-                            source_location=chunk.chunk_id,
-                            index=len(chunk_rules) + rejected_rules + 1,
-                        )
-                    except (RuntimeError, ValueError, TypeError) as exc:
-                        rejected_rules += 1
-                        code = exc.code if isinstance(exc, RuleValidationError) else "invalid_schema"
-                        if first_rejection_code is None:
-                            first_rejection_code = code
-                        rejection_messages.append(str(exc)[:300])
-                        continue
-                    normalized["source_start"] = chunk.start_char + normalized["source_start"]
-                    normalized["source_end"] = chunk.start_char + normalized["source_end"]
-                    normalized["source_location"] = structure.location(
-                        normalized["source_start"], normalized["source_end"]
-                    )
-                    normalized["_chunk_id"] = chunk.chunk_id
-                    normalized["_chunk_index"] = chunk_index
-                    normalized["_applicability"] = model_applicability.to_json()
-                    normalized["_suggestion"] = suggestion
-                    chunk_rules.append(normalized)
-            except (RuntimeError, ValueError, TypeError) as exc:
-                provider_failures += 1
-                chunk_error = (
-                    exc if isinstance(exc, RuleValidationError)
-                    else RuleValidationError("extraction_failed", type(exc).__name__)
-                )
-                if isinstance(exc, (ModelRateLimited, ModelRequestTimeout)):
-                    model_failure = exc
-                    chunk_error = RuleValidationError(
-                        _model_failure(exc, ApiError(503, "", "")).code, str(exc)
-                    )
-            if chunk_error is not None:
-                with session_factory.begin() as session:
-                    session.add(
-                        RuleExtractionResult(
-                            legal_act_id=legal_act_id,
-                            chunk_id=chunk.chunk_id,
-                            status="failed",
-                            error_code=chunk_error.code,
-                            rules_total=len(chunk_rules) + rejected_rules,
-                            processing_version=processing_version,
-                            rules_accepted=len(chunk_rules),
-                            rules_rejected=rejected_rules,
-                            diagnostic_message="; ".join([*rejection_messages, *skipped_messages])[:1000]
-                            or str(chunk_error)[:1000],
-                        )
-                    )
-                if model_failure is not None:
-                    # The remaining chunks would fail the same way and use up the limit.
-                    break
-                continue
-
-            validated_rules.extend(chunk_rules)
-            chunk_status = (
-                "failed"
-                if rejected_rules and not chunk_rules
-                else "partial"
-                if rejected_rules
-                else "accepted"
-            )
-            with session_factory.begin() as session:
-                session.add(
-                    RuleExtractionResult(
-                        legal_act_id=legal_act_id,
-                        chunk_id=chunk.chunk_id,
-                        status=chunk_status,
-                        error_code=first_rejection_code if rejected_rules else None,
-                        rules_total=len(chunk_rules) + rejected_rules,
-                        rules_accepted=len(chunk_rules),
-                        rules_rejected=rejected_rules,
-                        diagnostic_message="; ".join([*rejection_messages, *skipped_messages])[:1000] or None,
-                        processing_version=processing_version,
-                    )
-                )
-
-        with session_factory.begin() as session:
-            legal_act = session.get(LegalAct, legal_act_id)
-            existing_generated = list(
-                session.scalars(
-                    select(AuditRule)
-                    .options(selectinload(AuditRule.document_types))
-                    .where(
-                        AuditRule.legal_act_id == legal_act_id,
-                        AuditRule.is_generated.is_(True),
-                    )
-                    .order_by(AuditRule.id)
-                ).all()
-            )
-            matched_existing_ids: set[int] = set()
-            seen_dedup_keys: set[str] = set()
-            duplicates = 0
-
-            for index, generated in enumerate(validated_rules, start=1):
-                constraint_json = generated["constraint_json"]
-                constraint_json_text = (
-                    json.dumps(constraint_json, ensure_ascii=False, sort_keys=True)
-                    if constraint_json is not None
-                    else None
-                )
-                norm_quote_key = _normalize_quote_key(str(generated["source_quote"]))
-                location_str = str(generated["source_location"])[:255]
-                deduplication_key = hashlib.sha256(
-                    f"{legal_act_id}|{location_str}|{norm_quote_key}|{generated['subject']}".encode(
-                        "utf-8"
-                    )
-                ).hexdigest()
-                if deduplication_key in seen_dedup_keys:
-                    duplicates += 1
-                    continue
-                seen_dedup_keys.add(deduplication_key)
-
-                matched_rule = _match_existing_generated_rule(
-                    existing_generated,
-                    matched_existing_ids,
-                    location=location_str,
-                    quote_key=norm_quote_key,
-                    subject=str(generated["subject"]),
-                )
-                if matched_rule is not None:
-                    matched_existing_ids.add(matched_rule.id)
-                    modified = _modified_rule_fields(matched_rule)
-                    matched_rule.source_quote = str(generated["source_quote"])
-                    matched_rule.source_location = location_str
-                    matched_rule.source_start = int(generated["source_start"])
-                    matched_rule.source_end = int(generated["source_end"])
-                    matched_rule.deduplication_key = deduplication_key
-                    for field_name, new_val in (
-                        ("subject", generated["subject"]),
-                        ("constraint_text", generated["constraint_text"]),
-                        ("constraint_json", constraint_json_text),
-                        ("condition", generated["condition"]),
-                        ("severity", generated["severity"]),
-                    ):
-                        if field_name not in modified:
-                            setattr(matched_rule, field_name, new_val)
-                    matched_rule.applicability_auto = _with_modified_fields(
-                        str(generated["_applicability"]), modified
-                    )
-                    if matched_rule.applicability_source != SOURCE_MANUAL:
-                        apply_rule_applicability(
-                            matched_rule,
-                            generated_rule_applicability(
-                                session,
-                                legal_act,
-                                str(generated["_applicability"]),
-                                min_confidence=document_processing.classification_min_confidence,
-                            ),
-                        )
-                    target_rule = matched_rule
-                else:
-                    chunk_id = str(generated["_chunk_id"])
-                    rule_code = (
-                        f"{source_code}-{chunk_id.rsplit(':', 1)[-1]}-{index:03d}-"
-                        f"{deduplication_key[:8]}"
-                    )[:100]
-                    while session.scalar(select(AuditRule.id).where(AuditRule.rule_code == rule_code)) is not None:
-                        rule_code = f"{source_code}-{deduplication_key[:12]}-{index:03d}"[:100]
-                    target_rule = AuditRule(
-                        legal_act_id=legal_act_id,
-                        is_generated=True,
-                        deduplication_key=deduplication_key,
-                        source_quote=generated["source_quote"],
-                        source_location=location_str,
-                        source_start=generated["source_start"],
-                        source_end=generated["source_end"],
-                        rule_code=rule_code,
-                        subject=generated["subject"],
-                        constraint_text=generated["constraint_text"],
-                        constraint_json=constraint_json_text,
-                        condition=generated["condition"],
-                        severity=generated["severity"],
-                    )
-                    target_rule.applicability_auto = generated["_applicability"]
-                    apply_rule_applicability(
-                        target_rule,
-                        generated_rule_applicability(
-                            session,
-                            legal_act,
-                            generated["_applicability"],
-                            min_confidence=document_processing.classification_min_confidence,
-                        ),
-                    )
-                    session.add(target_rule)
-                if generated["_suggestion"] is not None:
-                    record_type_suggestion(
-                        session, generated["_suggestion"], legal_act_id=legal_act_id
-                    )
-
-            if not partial_reprocess and provider_failures == 0 and model_failure is None:
-                obsolete_ids = [
-                    rule.id
-                    for rule in existing_generated
-                    if rule.id not in matched_existing_ids
-                    and not _modified_rule_fields(rule)
-                    and rule.applicability_source != SOURCE_MANUAL
-                ]
-                if obsolete_ids:
-                    session.execute(
-                        update(AuditFinding)
-                        .where(AuditFinding.rule_id.in_(obsolete_ids))
-                        .values(rule_id=None)
-                    )
-                    session.execute(
-                        delete(AuditRule).where(AuditRule.id.in_(obsolete_ids))
-                    )
-            session.flush()
-
-            all_diagnostics = list(
-                session.scalars(
-                    select(RuleExtractionResult).where(
-                        RuleExtractionResult.legal_act_id == legal_act_id
-                    )
-                ).all()
-            )
-            if duplicates:
-                for diag in all_diagnostics:
-                    if diag.chunk_id in selected_chunk_ids:
-                        diag.status = "partial"
-                        diag.rules_rejected += duplicates
-                        diag.diagnostic_message = (
-                            f"{diag.diagnostic_message}; duplicate generated rules were not published"
-                            if diag.diagnostic_message
-                            else "duplicate generated rules were not published"
-                        )
-                        break
-
-            accepted_diag_chunks = sum(
-                1 for item in all_diagnostics if item.status in {"accepted", "partial"}
-            )
-            failed_diag_chunks = sum(1 for item in all_diagnostics if item.status == "failed")
-            partial_diag_chunks = sum(1 for item in all_diagnostics if item.status == "partial")
-            total_rejected = sum(item.rules_rejected for item in all_diagnostics)
-            total_published = session.scalar(
-                select(func.count())
-                .select_from(AuditRule)
-                .where(
-                    AuditRule.legal_act_id == legal_act_id,
-                    AuditRule.is_generated.is_(True),
-                )
-            ) or 0
-
-            legal_act.chunks_processed = accepted_diag_chunks
-            legal_act.rules_accepted = total_published
-            legal_act.rules_rejected = total_rejected
-            if model_failure is not None and total_published == 0 and accepted_diag_chunks == 0:
-                legal_act.processing_status = "failed"
-            elif failed_diag_chunks > 0 and total_published == 0 and (
-                provider_failures > 0 or accepted_diag_chunks == 0
-            ):
-                legal_act.processing_status = "failed"
-            elif (
-                failed_diag_chunks > 0
-                or partial_diag_chunks > 0
-                or len(all_diagnostics) < len(chunks)
-            ):
-                legal_act.processing_status = "partial"
-            else:
-                legal_act.processing_status = "completed"
-
-        if model_failure is not None:
-            raise _model_failure(
-                model_failure,
-                ApiError(503, "rule_extraction_error", "Online rule extraction failed"),
-            )
-        if provider_failures > 0 and not validated_rules:
-            raise ApiError(503, "rule_extraction_error", "Online rule extraction failed")
 
     _REDACTED_HEADERS = frozenset({"cookie", "set-cookie", "authorization", "x-api-key"})
     _SENSITIVE_PATH_PREFIXES = ("/api/auth", "/api/users", "/api/groups")
@@ -2378,59 +2015,6 @@ def _require_current_schema(engine) -> None:
             "'alembic upgrade head' (for a database that has no alembic_version table, "
             "run 'alembic stamp 0005_rule_publication_metadata' first)."
         )
-
-
-def _normalize_quote_key(quote: str) -> str:
-    return " ".join(quote.split())
-
-
-def _modified_rule_fields(rule: AuditRule) -> set[str]:
-    if not rule.applicability_auto:
-        return set()
-    try:
-        parsed = json.loads(rule.applicability_auto)
-    except (TypeError, ValueError, json.JSONDecodeError):
-        return set()
-    fields = parsed.get("modified_fields") if isinstance(parsed, dict) else None
-    if not isinstance(fields, list):
-        return set()
-    return {str(item) for item in fields if isinstance(item, str)}
-
-
-def _with_modified_fields(auto_json: str | None, modified: set[str]) -> str | None:
-    if not modified:
-        return auto_json
-    try:
-        parsed = json.loads(auto_json) if auto_json else {}
-    except (TypeError, ValueError, json.JSONDecodeError):
-        parsed = {}
-    if not isinstance(parsed, dict):
-        parsed = {}
-    parsed["modified_fields"] = sorted(modified)
-    return json.dumps(parsed, ensure_ascii=False, sort_keys=True)
-
-
-def _match_existing_generated_rule(
-    existing_rules: list[AuditRule],
-    matched_ids: set[int],
-    *,
-    location: str,
-    quote_key: str,
-    subject: str,
-) -> AuditRule | None:
-    candidates = [
-        rule
-        for rule in existing_rules
-        if rule.id not in matched_ids
-        and (rule.source_location or "") == location
-        and _normalize_quote_key(rule.source_quote or "") == quote_key
-    ]
-    if not candidates:
-        return None
-    for rule in candidates:
-        if rule.subject == subject:
-            return rule
-    return candidates[0]
 
 
 def _selection_config(

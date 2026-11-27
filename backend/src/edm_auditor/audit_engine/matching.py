@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from edm_auditor.jobs.context import JobCancelledError
 from edm_auditor.model_config import AuditMatchingConfig
 from edm_auditor.model_providers import MATCHING_RESPONSE_SCHEMA, LLMProvider
 from edm_auditor.rag.embeddings import EmbeddingProvider
@@ -197,6 +198,13 @@ class RuleMatcher:
         self._embedder = embedder
         self._config = config or AuditMatchingConfig()
 
+    def batch_count(self, rules: Sequence[RuleSpec]) -> int:
+        active_count = sum(1 for rule in rules if rule.is_active)
+        if active_count == 0:
+            return 0
+        size = self._config.rules_per_request
+        return -(-active_count // size)
+
     def match(
         self,
         rules: Sequence[RuleSpec],
@@ -205,18 +213,29 @@ class RuleMatcher:
         *,
         document_type: str | None = None,
         output_language: str = "ru",
+        on_progress: Callable[[str, int, int], None] | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> MatchingOutcome:
         active = [rule for rule in rules if rule.is_active]
         if not active:
             return MatchingOutcome(model=self._llm.model_name)
+        if cancel_check is not None and cancel_check():
+            raise JobCancelledError()
+        if on_progress is not None:
+            on_progress("embedding_candidates", 0, 1)
         candidates = self._candidates(active, statements)
+        if on_progress is not None:
+            on_progress("embedding_candidates", 1, 1)
         findings: list[MatchedFinding] = []
         pairs: list[dict[str, Any]] = []
         unchecked: list[dict[str, Any]] = []
         inapplicable: list[dict[str, Any]] = []
         summaries: list[str] = []
         size = self._config.rules_per_request
-        for offset in range(0, len(active), size):
+        total_batches = -(-len(active) // size)
+        for batch_index, offset in enumerate(range(0, len(active), size), start=1):
+            if cancel_check is not None and cancel_check():
+                raise JobCancelledError()
             batch = active[offset : offset + size]
             batch_candidates = candidates[offset : offset + size]
             sent = self._statements_to_send(statements, batch_candidates)
@@ -228,6 +247,8 @@ class RuleMatcher:
                 self._decide(
                     rule, verdict, statements, text, findings, pairs, unchecked, inapplicable
                 )
+            if on_progress is not None:
+                on_progress("matching_rules", batch_index, total_batches)
         ordered = sorted(
             {item.finding.deduplication_key: item for item in findings}.values(),
             key=lambda item: (
@@ -243,7 +264,7 @@ class RuleMatcher:
             inapplicable=tuple(inapplicable),
             general_summary=" ".join(item for item in summaries if item)[:4000],
             model=self._llm.model_name,
-            requests=-(-len(active) // size),
+            requests=total_batches,
         )
 
     def _candidates(
@@ -256,6 +277,8 @@ class RuleMatcher:
         ]
         try:
             vectors = self._embedder.embed_documents(texts)
+        except JobCancelledError:
+            raise
         except (RuntimeError, ValueError, TypeError, RAGError) as exc:
             raise AuditModelError("embedding of rules and statements failed") from exc
         return candidate_pairs(
@@ -333,6 +356,8 @@ class RuleMatcher:
                 user_prompt=prompt,
                 response_schema=MATCHING_RESPONSE_SCHEMA,
             )
+        except JobCancelledError:
+            raise
         except (RuntimeError, ValueError, TypeError) as exc:
             raise AuditModelError("LLM matching failed") from exc
         return _parse_response(raw, [rule.rule_code for rule in batch], len(statements), set(sent))

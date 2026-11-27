@@ -85,7 +85,10 @@ def test_processing_config_is_loaded_from_model_config() -> None:
     assert settings.processing.processing_version == "3"
     assert settings.extractor is not None
     assert settings.extractor.request_timeout_seconds == 30
-    assert settings.extractor.retry_attempts == 3
+    assert settings.extractor.retry_attempts == 5
+    assert settings.extractor.retry_backoff_factor == 2.0
+    assert settings.extractor.retry_max_wait_seconds == 60.0
+    assert settings.extractor.requests_per_minute == 14.0
 
 
 def test_processing_config_rejects_invalid_language() -> None:

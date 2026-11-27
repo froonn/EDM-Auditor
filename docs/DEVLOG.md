@@ -76,6 +76,18 @@
 
 ## Журнал
 
+### 2026-11-27: rate limiter провайдеров, ретраи `429`/`503` и прогресс-хуки в движках
+
+- В `ModelConfig` и `models.toml` добавлены `requests_per_minute` (`14` для `google-ai-studio`) и
+  `retry_max_wait_seconds` (`60` с); `model_providers.py` подключён к `ProviderRateLimiter`,
+  поддерживает `Retry-After` / Google `retryDelay`, джиттер и прерываемый сон с уведомлением в
+  `JobContext`.
+- Логика обработки НПА вынесена в `LegalActProcessor` с пофреймовым обновлением `chunks_processed`,
+  инкрементальной публикацией правил по чанкам, кооперативной отменой и дозапуском незавершённых
+  фрагментов при `only_failed=true`.
+- В `ChunkedStatementExtractor`, `RuleMatcher` и `AuditPersistence` добавлены пошаговый прогресс и
+  корректное восстановление статуса документа при отмене аудита.
+
 ### 2026-11-27: ядро очереди фоновых задач и миграция `0015_background_jobs`
 
 - Добавлены таблицы `background_jobs` (с частичным уникальным индексом активных задач по цели и

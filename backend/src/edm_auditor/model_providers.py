@@ -3,8 +3,12 @@
 from collections.abc import Sequence
 import copy
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 import json
 import logging
+import random
+import re
 import time
 from typing import Protocol
 from urllib import error, request
@@ -12,6 +16,8 @@ from urllib import error, request
 logger = logging.getLogger(__name__)
 trace_logger = logging.getLogger("edm_auditor.trace")
 
+from .jobs.context import JobCancelledError, current_job_context
+from .jobs.rate_limiter import current_rate_limiter
 from .model_config import ModelConfig
 from .rag.embeddings import (
     EmbeddingProvider,
@@ -814,8 +820,11 @@ class GoogleAIStudioLLMProvider:
                 ),
                 attempts=self._config.retry_attempts + 1,
                 backoff_factor=self._config.retry_backoff_factor,
+                model_config=self._config,
             )
             return _google_response_text(response)
+        except JobCancelledError:
+            raise
         except Exception as exc:
             logger.warning("Google AI Studio generation failed: %s", exc)
             raise _google_failure("Google AI Studio generation failed", exc) from exc
@@ -848,6 +857,7 @@ class GoogleAIStudioEntityExtractionProvider:
                 config=_google_generation_config(self._config, schema=ENTITY_EXTRACTION_SCHEMA),
                 attempts=self._config.retry_attempts + 1,
                 backoff_factor=self._config.retry_backoff_factor,
+                model_config=self._config,
             )
             raw_text = getattr(response, "text", "")
             trace_logger.info(
@@ -867,6 +877,8 @@ class GoogleAIStudioEntityExtractionProvider:
             )
             logger.info("Google AI Studio successfully extracted %d entities", len(result))
             return result
+        except JobCancelledError:
+            raise
         except Exception as exc:
             logger.warning("Google AI Studio entity extraction failed: %s", exc)
             raise _google_failure("Google AI Studio entity extraction failed", exc) from exc
@@ -893,6 +905,7 @@ class GoogleAIStudioEntityExtractionProvider:
                 ),
                 attempts=self._config.retry_attempts + 1,
                 backoff_factor=self._config.retry_backoff_factor,
+                model_config=self._config,
             )
             payload = _parse_json_response(response)
             statements = payload.get("statements")
@@ -903,6 +916,8 @@ class GoogleAIStudioEntityExtractionProvider:
                 "Google AI Studio successfully extracted %d statements", len(result)
             )
             return result
+        except JobCancelledError:
+            raise
         except Exception as exc:
             logger.warning("Google AI Studio statement extraction failed: %s", exc)
             raise _google_failure(
@@ -967,6 +982,7 @@ class GoogleAIStudioRuleExtractionProvider:
                     ),
                     attempts=self._config.retry_attempts + 1,
                     backoff_factor=self._config.retry_backoff_factor,
+                    model_config=self._config,
                 )
             except _google_api_error() as api_err:
                 if _is_retryable_google_error(api_err):
@@ -979,6 +995,7 @@ class GoogleAIStudioRuleExtractionProvider:
                     config=_google_generation_config(self._config, json_only=True),
                     attempts=self._config.retry_attempts + 1,
                     backoff_factor=self._config.retry_backoff_factor,
+                    model_config=self._config,
                 )
             raw_text = getattr(response, "text", "")
             trace_logger.info(
@@ -994,6 +1011,8 @@ class GoogleAIStudioRuleExtractionProvider:
             result = tuple(item for item in rules if isinstance(item, dict))
             logger.info("Google AI Studio successfully extracted %d rules", len(result))
             return result
+        except JobCancelledError:
+            raise
         except Exception as exc:
             logger.warning("Google AI Studio rule extraction failed: %s", exc)
             raise _google_failure("Google AI Studio rule extraction failed", exc) from exc
@@ -1027,8 +1046,11 @@ class GoogleAIStudioDocumentClassificationProvider:
                 ),
                 attempts=self._config.retry_attempts + 1,
                 backoff_factor=self._config.retry_backoff_factor,
+                model_config=self._config,
             )
             return _parse_json_response(response)
+        except JobCancelledError:
+            raise
         except Exception as exc:
             logger.warning("Google AI Studio document classification failed: %s", exc)
             raise _google_failure("Google AI Studio document classification failed", exc) from exc
@@ -1066,6 +1088,7 @@ class GoogleAIStudioEmbeddingProvider:
                     ),
                     attempts=self._config.retry_attempts + 1,
                     backoff_factor=self._config.retry_backoff_factor,
+                    model_config=self._config,
                 )
                 embeddings = getattr(response, "embeddings", None)
                 if not isinstance(embeddings, (list, tuple)) or len(embeddings) != len(batch):
@@ -1077,6 +1100,8 @@ class GoogleAIStudioEmbeddingProvider:
                     vectors.append(tuple(float(value) for value in values))
             validate_vectors(vectors, len(texts), self.dimension)
             return tuple(vectors)
+        except JobCancelledError:
+            raise
         except Exception as exc:
             logger.warning("Google AI Studio embedding failed: %s", exc)
             raise EmbeddingError("Google AI Studio embedding failed") from exc
@@ -1128,6 +1153,116 @@ def _google_api_error():
     return APIError
 
 
+_GOOGLE_RETRY_DELAY_RE = re.compile(
+    r"(?:retryDelay[\"']?\s*[:=]\s*[\"']?|retry\s+in\s+)(\d+(?:\.\d+)?)\s*s?",
+    re.IGNORECASE,
+)
+
+
+def _provider_rate_key(config: ModelConfig | None) -> str:
+    if config is None:
+        return "default"
+    return f"{config.provider}:{config.model}"
+
+
+def _parse_retry_after(raw: object) -> float | None:
+    """Parse HTTP Retry-After (seconds or HTTP-date) into non-negative seconds."""
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    if text.lower().endswith("s"):
+        try:
+            return max(0.0, float(text[:-1].strip()))
+        except ValueError:
+            pass
+    try:
+        return max(0.0, float(text))
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(text)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return max(0.0, (dt - datetime.now(UTC)).total_seconds())
+    except (TypeError, ValueError):
+        return None
+
+
+def _extract_google_retry_delay(exc: Exception) -> float | None:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is not None and hasattr(headers, "get"):
+        parsed = _parse_retry_after(headers.get("retry-after") or headers.get("Retry-After"))
+        if parsed is not None:
+            return parsed
+    details = getattr(exc, "details", None)
+    search_blob = f"{details or ''} {exc}"
+    match = _GOOGLE_RETRY_DELAY_RE.search(search_blob)
+    if match:
+        try:
+            return max(0.0, float(match.group(1)))
+        except ValueError:
+            return None
+    return None
+
+
+def _compute_retry_delay(
+    attempt: int,
+    *,
+    backoff_factor: float,
+    max_wait: float,
+    retry_after: float | None = None,
+) -> float:
+    if retry_after is not None:
+        delay = retry_after
+    elif backoff_factor <= 0:
+        return 0.0
+    else:
+        base = backoff_factor * (2**attempt)
+        delay = base * random.uniform(0.85, 1.15) if current_job_context() is not None else base
+    if max_wait > 0:
+        delay = min(delay, max_wait)
+    return max(0.0, delay)
+
+
+def _acquire_rate_limit(config: ModelConfig | None) -> None:
+    ctx = current_job_context()
+    if ctx is not None:
+        ctx.check_cancelled()
+    if config is None or config.requests_per_minute <= 0:
+        return
+    limiter = current_rate_limiter()
+    if limiter is not None:
+        limiter.acquire(_provider_rate_key(config), config.requests_per_minute, context=ctx)
+
+
+def _wait_before_retry(
+    delay: float,
+    *,
+    status_code: int | None,
+    attempt: int,
+    attempts: int,
+    provider_key: str,
+) -> None:
+    limiter = current_rate_limiter()
+    if status_code == 429 and limiter is not None and delay > 0:
+        limiter.penalize(provider_key, delay)
+    ctx = current_job_context()
+    if ctx is not None:
+        if delay >= 0.5:
+            reason = "Превышен лимит модели (429)" if status_code == 429 else f"Временный сбой модели ({status_code or 'timeout'})"
+            ctx.report_wait(
+                f"{reason}: повтор через {delay:.1f} с (попытка {attempt + 2}/{attempts})"
+            )
+        ctx.sleep(delay)
+        if delay >= 0.5:
+            ctx.restore_stage()
+    elif delay > 0:
+        time.sleep(delay)
+
+
 def _generate_google_with_retries(
     client,
     *,
@@ -1136,6 +1271,7 @@ def _generate_google_with_retries(
     config,
     attempts: int = 3,
     backoff_factor: float = 1.0,
+    model_config: ModelConfig | None = None,
 ):
     return _retry_google(
         lambda: client.models.generate_content(
@@ -1145,19 +1281,42 @@ def _generate_google_with_retries(
         ),
         attempts=attempts,
         backoff_factor=backoff_factor,
+        model_config=model_config,
     )
 
 
-def _retry_google(call, *, attempts: int = 3, backoff_factor: float = 1.0):
+def _retry_google(
+    call,
+    *,
+    attempts: int = 3,
+    backoff_factor: float = 1.0,
+    model_config: ModelConfig | None = None,
+):
     """Retry transient Google availability failures before reporting an error."""
     api_error = _google_api_error()
+    max_wait = model_config.retry_max_wait_seconds if model_config is not None else 60.0
+    provider_key = _provider_rate_key(model_config)
     for attempt in range(attempts):
+        _acquire_rate_limit(model_config)
         try:
             return call()
         except api_error as exc:
             if not _is_retryable_google_error(exc) or attempt == attempts - 1:
                 raise
-            time.sleep(backoff_factor * (2**attempt))
+            retry_after = _extract_google_retry_delay(exc)
+            delay = _compute_retry_delay(
+                attempt,
+                backoff_factor=backoff_factor,
+                max_wait=max_wait,
+                retry_after=retry_after,
+            )
+            _wait_before_retry(
+                delay,
+                status_code=getattr(exc, "code", None),
+                attempt=attempt,
+                attempts=attempts,
+                provider_key=provider_key,
+            )
 
 
 def _is_retryable_google_error(error: Exception) -> bool:
@@ -1341,7 +1500,11 @@ def _post_json(
     elif config.api_key_env:
         raise ValueError(f"environment variable {config.api_key_env} is not set")
     attempts = config.retry_attempts + 1
+    provider_key = _provider_rate_key(config)
     for attempt in range(attempts):
+        _acquire_rate_limit(config)
+        retry_after: float | None = None
+        status_code: int | None = None
         try:
             with request.urlopen(
                 request.Request(
@@ -1355,6 +1518,10 @@ def _post_json(
                 result = json.load(response)
             break
         except error.HTTPError as exc:
+            status_code = exc.code
+            retry_after = _parse_retry_after(
+                exc.headers.get("Retry-After") if exc.headers is not None else None
+            )
             detail = exc.read().decode("utf-8", errors="replace")
             retryable = exc.code == 429 or 500 <= exc.code < 600
             if not retryable or attempt == attempts - 1:
@@ -1370,7 +1537,19 @@ def _post_json(
                 failure = ModelRequestTimeout if timed_out else RuntimeError
                 raise failure(f"model provider request failed: {exc}") from exc
         if attempt < attempts - 1:
-            time.sleep(config.retry_backoff_factor * (2**attempt))
+            delay = _compute_retry_delay(
+                attempt,
+                backoff_factor=config.retry_backoff_factor,
+                max_wait=config.retry_max_wait_seconds,
+                retry_after=retry_after,
+            )
+            _wait_before_retry(
+                delay,
+                status_code=status_code,
+                attempt=attempt,
+                attempts=attempts,
+                provider_key=provider_key,
+            )
     if not isinstance(result, dict):
         raise ValueError("model provider returned a non-object response")
     return result

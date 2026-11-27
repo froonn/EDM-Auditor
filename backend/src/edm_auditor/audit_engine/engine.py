@@ -2,10 +2,11 @@
 
 from collections.abc import Callable, Iterable
 
+from edm_auditor.jobs.context import JobCancelledError
 from edm_auditor.rag.exceptions import RAGError
 
 from .exceptions import InvalidRuleConfiguration
-from .extractors import extract_entities, statements_from_provider
+from .extractors import ChunkedStatementExtractor, extract_entities, statements_from_provider
 from .models import (
     AuditResult,
     FindingDraft,
@@ -34,12 +35,34 @@ class AuditEngine:
     def statement_extractor(self) -> Callable[[str], tuple[StatementSpec, ...]] | None:
         return self._statement_extractor
 
-    def extract_statements(self, text: str) -> tuple[StatementSpec, ...]:
+    def estimate_statement_chunks(self, text: str) -> int:
+        if isinstance(self._statement_extractor, ChunkedStatementExtractor):
+            return self._statement_extractor.chunk_count(text)
+        return 1 if self._statement_extractor is not None else 0
+
+    def extract_statements(
+        self,
+        text: str,
+        *,
+        on_progress: Callable[[int, int], None] | None = None,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> tuple[StatementSpec, ...]:
         """Extract document statements using the configured statement extractor."""
         if self._statement_extractor is None:
             return ()
         try:
-            raw = self._statement_extractor(text)
+            if isinstance(self._statement_extractor, ChunkedStatementExtractor):
+                raw = self._statement_extractor(
+                    text,
+                    on_progress=on_progress,
+                    cancel_check=cancel_check,
+                )
+            else:
+                if cancel_check is not None and cancel_check():
+                    raise JobCancelledError()
+                raw = self._statement_extractor(text)
+                if on_progress is not None:
+                    on_progress(1, 1)
             if not raw:
                 return ()
             first = raw[0]
@@ -48,6 +71,8 @@ class AuditEngine:
             if isinstance(first, dict) and "statement_text" in first:
                 return statements_from_provider(text, raw)
             return ()
+        except JobCancelledError:
+            raise
         except (RuntimeError, ValueError, TypeError) as exc:
             raise AuditModelError("entity extraction model failed") from exc
 

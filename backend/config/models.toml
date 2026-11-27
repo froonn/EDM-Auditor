@@ -108,6 +108,10 @@ temperature = 0.1
 # Ten findings are explained in Russian in one response.
 max_tokens = 8192
 structured_output = "json_schema"
+retry_attempts = 5
+retry_backoff_factor = 2.0
+retry_max_wait_seconds = 60
+requests_per_minute = 14
 
 [profiles.extractor.google-ai-studio]
 provider = "google-ai-studio"
@@ -119,8 +123,10 @@ temperature = 0
 max_tokens = 8192
 structured_output = "json_schema"
 request_timeout_seconds = 30
-retry_attempts = 3
-retry_backoff_factor = 1.0
+retry_attempts = 5
+retry_backoff_factor = 2.0
+retry_max_wait_seconds = 60
+requests_per_minute = 14
 inter_chunk_delay_seconds = 0
 
 [presets.google-ai-studio]

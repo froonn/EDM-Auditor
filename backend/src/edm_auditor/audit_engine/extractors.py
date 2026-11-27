@@ -1,11 +1,12 @@
 """Deterministic entity and document statement extraction with source-preserving ranges."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 import re
 import time
 from typing import Any
 
+from edm_auditor.jobs.context import JobCancelledError, sleep_or_cancel
 from edm_auditor.model_config import detect_source_language
 from edm_auditor.model_providers import EntityExtractionProvider, StatementExtractionProvider
 from edm_auditor.rag.chunking import chunk_text
@@ -120,7 +121,23 @@ class ChunkedStatementExtractor:
     def prompt_version(self) -> str:
         return self._prompt_version
 
-    def __call__(self, text: str) -> tuple[StatementSpec, ...]:
+    def chunk_count(self, text: str) -> int:
+        return len(
+            chunk_text(
+                text,
+                legal_act_id=0,
+                max_chars=self._max_chars,
+                overlap_chars=self._overlap_chars,
+            )
+        )
+
+    def __call__(
+        self,
+        text: str,
+        *,
+        on_progress: Callable[[int, int], None] | None = None,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> tuple[StatementSpec, ...]:
         chunks = chunk_text(
             text,
             legal_act_id=0,
@@ -138,9 +155,12 @@ class ChunkedStatementExtractor:
             else self._source_language
         )
         unique: dict[tuple[str, int, int], StatementSpec] = {}
+        total_chunks = len(chunks)
         for index, chunk in enumerate(chunks):
+            if cancel_check is not None and cancel_check():
+                raise JobCancelledError()
             if index and self._delay_seconds:
-                time.sleep(self._delay_seconds)
+                sleep_or_cancel(self._delay_seconds, cancel_check=cancel_check)
             raw_items = self._provider.extract_statements(
                 chunk.text, source_language=lang
             )
@@ -157,6 +177,8 @@ class ChunkedStatementExtractor:
                     end_char=statement.end_char + chunk.start_char,
                 )
                 unique[(located.subject.casefold(), located.start_char, located.end_char)] = located
+            if on_progress is not None:
+                on_progress(index + 1, total_chunks)
         return tuple(
             sorted(
                 unique.values(),

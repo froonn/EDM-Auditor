@@ -6,7 +6,7 @@ from dataclasses import replace
 import logging
 import sqlite3
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, selectinload
 
@@ -29,6 +29,7 @@ from edm_auditor.database.models import (
     DocumentStatement,
     LegalAct,
 )
+from edm_auditor.jobs.context import JobCancelledError, JobContext
 from edm_auditor.model_config import detect_source_language
 from edm_auditor.rag.exceptions import RAGError
 
@@ -83,7 +84,11 @@ class AuditPersistence:
             return self._resolve(session, self._load(session, document_id), selection)
 
     def extract_document_statements(
-        self, document_id: int, *, force: bool = False
+        self,
+        document_id: int,
+        *,
+        force: bool = False,
+        job_context: JobContext | None = None,
     ) -> tuple[StatementSpec, ...]:
         """Extract document statements once per prompt version and persist them on the document."""
         with self._session_factory() as session:
@@ -92,10 +97,42 @@ class AuditPersistence:
                 not force
                 and document.statements_version == self._statement_prompt_version
             ):
+                if job_context is not None:
+                    job_context.report_progress(
+                        current=1,
+                        total=1,
+                        stage="extracting_statements",
+                        message="Использованы ранее извлечённые положения",
+                    )
                 return tuple(_to_statement_spec(item) for item in document.statements)
             text = document.raw_text
 
-        extracted = self._engine.extract_statements(text)
+        cancel_check = job_context.is_cancel_requested if job_context is not None else None
+        estimated_chunks = max(1, self._engine.estimate_statement_chunks(text))
+        if job_context is not None:
+            job_context.report_progress(
+                current=0,
+                total=estimated_chunks,
+                stage="extracting_statements",
+                message=f"Извлечение положений (0/{estimated_chunks})",
+            )
+
+        def _on_stmt_progress(done: int, total: int) -> None:
+            if job_context is not None:
+                job_context.report_progress(
+                    current=done,
+                    total=total,
+                    stage="extracting_statements",
+                    message=f"Извлечение положений: фрагмент {done} из {total}",
+                )
+
+        extracted = self._engine.extract_statements(
+            text,
+            on_progress=_on_stmt_progress,
+            cancel_check=cancel_check,
+        )
+        if cancel_check is not None and cancel_check():
+            raise JobCancelledError()
         with self._session_factory.begin() as session:
             document = self._load(session, document_id)
             session.execute(
@@ -126,8 +163,13 @@ class AuditPersistence:
             return tuple(_to_statement_spec(row) for row in rows)
 
     def audit_document(
-        self, document_id: int, selection: SelectionConfig | None = None
+        self,
+        document_id: int,
+        selection: SelectionConfig | None = None,
+        *,
+        job_context: JobContext | None = None,
     ) -> AuditReport:
+        cancel_check = job_context.is_cancel_requested if job_context is not None else None
         try:
             with self._session_factory.begin() as session:
                 document = self._load(session, document_id)
@@ -147,9 +189,42 @@ class AuditPersistence:
                     else None
                 )
 
-            # SQLite allows one writer, so no transaction stays open during model calls.
+            if self._matcher is None:
+                raise RuntimeError("rule_matcher is required")
+
+            stmt_steps = 0 if cached_statements is not None else max(1, self._engine.estimate_statement_chunks(text))
+            match_batches = self._matcher.batch_count(resolution.selected_rules)
+            embed_steps = 1 if match_batches > 0 else 0
+            total_steps = max(1, stmt_steps + embed_steps + match_batches + 1)
+            completed_steps = 0
+
+            if job_context is not None:
+                job_context.report_progress(
+                    current=0,
+                    total=total_steps,
+                    stage="extracting_statements" if stmt_steps else "embedding_candidates",
+                    message=(
+                        f"Подготовка аудита ({len(resolution.selected_rules)} правил)"
+                    ),
+                )
+
+            # Keep transactions short so no DB write lock is held during model calls.
             if cached_statements is None:
-                extracted_statements = self._engine.extract_statements(text)
+                def _on_stmt_progress(done: int, total: int) -> None:
+                    if job_context is not None:
+                        job_context.report_progress(
+                            current=done,
+                            total=total_steps,
+                            stage="extracting_statements",
+                            message=f"Извлечение положений: фрагмент {done} из {total}",
+                        )
+
+                extracted_statements = self._engine.extract_statements(
+                    text,
+                    on_progress=_on_stmt_progress,
+                    cancel_check=cancel_check,
+                )
+                completed_steps = stmt_steps
                 with self._session_factory.begin() as session:
                     document = self._load(session, document_id)
                     session.execute(
@@ -183,11 +258,46 @@ class AuditPersistence:
                     session.flush()
                     cached_statements = tuple(_to_statement_spec(row) for row in rows)
 
-            if self._matcher is None:
-                raise RuntimeError("rule_matcher is required")
+            if cancel_check is not None and cancel_check():
+                raise JobCancelledError()
+
+            def _on_match_progress(stage: str, done: int, total: int) -> None:
+                if job_context is None:
+                    return
+                if stage == "embedding_candidates":
+                    step = completed_steps + done
+                    msg = (
+                        "Построение векторных кандидатов"
+                        if done == 0
+                        else "Кандидаты сопоставления готовы"
+                    )
+                else:
+                    step = completed_steps + embed_steps + done
+                    msg = f"Проверка правил моделью: пакет {done} из {total}"
+                job_context.report_progress(
+                    current=min(step, total_steps - 1),
+                    total=total_steps,
+                    stage=stage,
+                    message=msg,
+                )
+
             candidates, neural, rejected, matching = self._match(
-                resolution.selected_rules, cached_statements, text, document_type
+                resolution.selected_rules,
+                cached_statements,
+                text,
+                document_type,
+                on_progress=_on_match_progress,
+                cancel_check=cancel_check,
             )
+            if cancel_check is not None and cancel_check():
+                raise JobCancelledError()
+            if job_context is not None:
+                job_context.report_progress(
+                    current=total_steps - 1,
+                    total=total_steps,
+                    stage="saving_report",
+                    message="Сохранение отчёта аудита",
+                )
             result = candidates
             neural = _with_legal_basis(neural, result.findings, applied_acts)
             counts = result.counts
@@ -253,6 +363,9 @@ class AuditPersistence:
                 document.status = DocumentStatus.AUDITED.value
                 session.flush()
                 return report
+        except JobCancelledError:
+            self._restore_status_after_cancel(document_id)
+            raise
         except (
             LookupError,
             ValueError,
@@ -316,6 +429,9 @@ class AuditPersistence:
         statements: Sequence[StatementSpec],
         text: str,
         document_type: str | None,
+        *,
+        on_progress: Callable[[str, int, int], None] | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> tuple[AuditResult, NeuralResult, list[dict[str, object]], dict[str, object]]:
         """Compare the rules with the document statements; the verdicts double as explanations."""
         try:
@@ -325,8 +441,10 @@ class AuditPersistence:
                 text,
                 document_type=document_type,
                 output_language=detect_source_language(text),
+                on_progress=on_progress,
+                cancel_check=cancel_check,
             )
-        except AuditModelError:
+        except (AuditModelError, JobCancelledError):
             raise
         except (RuntimeError, ValueError, TypeError) as exc:
             raise AuditModelError("LLM matching failed") from exc
@@ -359,6 +477,23 @@ class AuditPersistence:
             document = session.get(Document, document_id)
             if document is not None:
                 document.status = DocumentStatus.ERROR.value
+
+    def _restore_status_after_cancel(self, document_id: int) -> None:
+        with self._session_factory.begin() as session:
+            document = session.get(Document, document_id)
+            if document is None:
+                return
+            has_reports = (
+                session.scalar(
+                    select(func.count())
+                    .select_from(AuditReport)
+                    .where(AuditReport.document_id == document_id)
+                )
+                or 0
+            ) > 0
+            document.status = (
+                DocumentStatus.AUDITED.value if has_reports else DocumentStatus.UPLOADED.value
+            )
 
 
 def _document_context(document: Document) -> DocumentContext:

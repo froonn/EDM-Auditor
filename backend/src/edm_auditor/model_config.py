@@ -26,6 +26,8 @@ class ModelConfig:
     request_timeout_seconds: float = 30.0
     retry_attempts: int = 3
     retry_backoff_factor: float = 1.0
+    retry_max_wait_seconds: float = 60.0
+    requests_per_minute: float = 0.0
     inter_chunk_delay_seconds: float = 0.0
 
     def __post_init__(self) -> None:
@@ -41,6 +43,10 @@ class ModelConfig:
             raise ValueError("retry_attempts must not be negative")
         if self.retry_backoff_factor < 0:
             raise ValueError("retry_backoff_factor must not be negative")
+        if self.retry_max_wait_seconds < 0:
+            raise ValueError("retry_max_wait_seconds must not be negative")
+        if self.requests_per_minute < 0:
+            raise ValueError("requests_per_minute must not be negative")
         if self.inter_chunk_delay_seconds < 0:
             raise ValueError("inter_chunk_delay_seconds must not be negative")
 
@@ -284,6 +290,8 @@ def _model_config(
         request_timeout_seconds=float(values.get("request_timeout_seconds", 30)),
         retry_attempts=int(values.get("retry_attempts", 3)),
         retry_backoff_factor=float(values.get("retry_backoff_factor", 1.0)),
+        retry_max_wait_seconds=float(values.get("retry_max_wait_seconds", 60.0)),
+        requests_per_minute=float(values.get("requests_per_minute", 0.0)),
         inter_chunk_delay_seconds=float(
             values.get("inter_chunk_delay_seconds", 0)
         ),
