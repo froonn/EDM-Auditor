@@ -21,6 +21,11 @@ DEFAULT_RAG_INDEX_PATH = Path("data/rag-index.sqlite3")
 DEFAULT_LOG_FILE = Path("data/debug.log")
 DEFAULT_AUTH_COOKIE_NAME = "edm_session"
 DEFAULT_AUTH_SESSION_TTL_HOURS = 24
+DEFAULT_JOB_EXECUTION_MODE = "embedded"
+DEFAULT_JOB_POLL_INTERVAL_SECONDS = 1.0
+DEFAULT_JOB_LEASE_TIMEOUT_SECONDS = 120.0
+DEFAULT_WORKER_CONCURRENCY = 1
+VALID_JOB_EXECUTION_MODES = frozenset({"embedded", "worker", "inline"})
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -55,6 +60,10 @@ class ApiSettings:
     initial_admin_password: str | None = None
     db_pool_size: int = DEFAULT_POOL_SIZE
     db_max_overflow: int = DEFAULT_MAX_OVERFLOW
+    job_execution_mode: str = DEFAULT_JOB_EXECUTION_MODE
+    job_poll_interval_seconds: float = DEFAULT_JOB_POLL_INTERVAL_SECONDS
+    job_lease_timeout_seconds: float = DEFAULT_JOB_LEASE_TIMEOUT_SECONDS
+    worker_concurrency: int = DEFAULT_WORKER_CONCURRENCY
 
     @classmethod
     def from_env(cls) -> "ApiSettings":
@@ -118,4 +127,26 @@ class ApiSettings:
             initial_admin_password=environ.get("EDM_INITIAL_ADMIN_PASSWORD") or None,
             db_pool_size=int(environ.get("EDM_DB_POOL_SIZE", str(DEFAULT_POOL_SIZE))),
             db_max_overflow=int(environ.get("EDM_DB_MAX_OVERFLOW", str(DEFAULT_MAX_OVERFLOW))),
+            job_execution_mode=(
+                environ.get("EDM_JOB_EXECUTION_MODE", DEFAULT_JOB_EXECUTION_MODE).strip().lower()
+                if environ.get("EDM_JOB_EXECUTION_MODE", DEFAULT_JOB_EXECUTION_MODE).strip().lower()
+                in VALID_JOB_EXECUTION_MODES
+                else DEFAULT_JOB_EXECUTION_MODE
+            ),
+            job_poll_interval_seconds=float(
+                environ.get(
+                    "EDM_JOB_POLL_INTERVAL_SECONDS",
+                    str(DEFAULT_JOB_POLL_INTERVAL_SECONDS),
+                )
+            ),
+            job_lease_timeout_seconds=float(
+                environ.get(
+                    "EDM_JOB_LEASE_TIMEOUT_SECONDS",
+                    str(DEFAULT_JOB_LEASE_TIMEOUT_SECONDS),
+                )
+            ),
+            worker_concurrency=max(
+                1,
+                int(environ.get("EDM_WORKER_CONCURRENCY", str(DEFAULT_WORKER_CONCURRENCY))),
+            ),
         )

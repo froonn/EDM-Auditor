@@ -76,6 +76,20 @@
 
 ## Журнал
 
+### 2026-11-27: REST API `/api/jobs`, SSE-прогресс, `?background=true` и RBAC
+
+- Добавлен роутер `api/jobs_routes.py`: `GET /api/jobs`, `GET /api/jobs/{id}`, SSE-поток
+  `GET /api/jobs/{id}/events` (с `X-Accel-Buffering: no` и обходом буферизации в middleware),
+  `POST /api/jobs/{id}/cancel` и `POST /api/jobs/{id}/retry`, с вычисляемыми флагами `can_cancel` /
+  `can_retry` и защитой от IDOR (`404`).
+- Подтверждена RBAC-модель: `employee` видит `/api/jobs` только по своим документам (в режиме
+  чтения), `auditor`/`lawyer` могут отменять только свои задачи, а любые — только `admin`
+  (`users.manage`) и `super-admin`.
+- Добавлена поддержка `?background=true` (`202 Accepted` + защита от дублей `409 job_already_running`)
+  на `legal-acts/upload`, `legal-acts/{id}/reprocess`, `documents/{id}/audit` и
+  `documents/{id}/statements/extract`, режимы `EDM_JOB_EXECUTION_MODE` (`embedded` / `worker` /
+  `inline`) и CLI-воркер `python -m edm_auditor.jobs.worker`.
+
 ### 2026-11-27: rate limiter провайдеров, ретраи `429`/`503` и прогресс-хуки в движках
 
 - В `ModelConfig` и `models.toml` добавлены `requests_per_minute` (`14` для `google-ai-studio`) и

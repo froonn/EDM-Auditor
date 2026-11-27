@@ -77,12 +77,13 @@ from edm_auditor.classification.store import (
     record_type_suggestion,
     stored_classification,
 )
-from edm_auditor.database.enums import AuditSeverity
+from edm_auditor.database.enums import AuditSeverity, DocumentStatus, JobTargetType, JobType
 from edm_auditor.database.models import (
     AuditFinding,
     AuditReport,
     AuditResolution,
     AuditRule,
+    BackgroundJob,
     Document,
     DocumentStatement,
     DocumentType,
@@ -95,6 +96,17 @@ from edm_auditor.database.models import (
 )
 from edm_auditor.document_parser import parse_document
 from edm_auditor.document_parser.exceptions import DocumentParserError
+from edm_auditor.jobs import (
+    DuplicateActiveJobError,
+    JobRepository,
+    JobWorker,
+    ProviderRateLimiter,
+)
+from edm_auditor.jobs.handlers import (
+    build_job_handlers,
+    map_job_error,
+    reset_target_after_terminal_interrupt,
+)
 from edm_auditor.jobs.legal_act_processor import (
     LegalActProcessor,
     modified_rule_fields as _modified_rule_fields,
@@ -136,6 +148,7 @@ from edm_auditor.rag import (
 from .auth_routes import create_auth_router
 from .config import ApiSettings
 from .errors import ApiError, parser_error
+from .jobs_routes import create_jobs_router, job_response
 from .schemas import (
     AuditPreviewResponse,
     AuditRequestResponse,
@@ -148,6 +161,8 @@ from .schemas import (
     DocumentTypeSuggestionAccept,
     DocumentTypeSuggestionResponse,
     DocumentTypeUpdate,
+    JobResponse,
+    LegalActEnqueueResponse,
     RagRecommendationResponse,
     RuleApplicabilityUpdate,
     RuleDecisionResponse,
@@ -247,10 +262,17 @@ def create_app(
         )
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI):
-        yield
-        if engine is not None:
-            engine.dispose()
+    async def lifespan(application: FastAPI):
+        worker: JobWorker | None = getattr(application.state, "job_worker", None)
+        if worker is not None and config.job_execution_mode == "embedded":
+            worker.start()
+        try:
+            yield
+        finally:
+            if worker is not None and config.job_execution_mode == "embedded":
+                worker.stop()
+            if engine is not None:
+                engine.dispose()
 
     app = FastAPI(
         title="EDM-Auditor API",
@@ -263,6 +285,10 @@ def create_app(
     app.state.settings = config
     app.state.session_factory = session_factory
     app.state.login_rate_limiter = DbLoginRateLimiter(session_factory)
+    job_repository = JobRepository(session_factory)
+    provider_rate_limiter = ProviderRateLimiter(session_factory)
+    app.state.job_repository = job_repository
+    app.state.provider_rate_limiter = provider_rate_limiter
 
     def rebuild_rag_index() -> None:
         model_settings = ModelSettings.from_toml(
@@ -416,6 +442,39 @@ def create_app(
             chunker=chunk_legal_act,
         )
 
+    job_handlers = build_job_handlers(
+        session_factory=session_factory,
+        legal_act_processor=legal_act_processor,
+        rebuild_rag_index=rebuild_rag_index,
+        audit_persistence_factory=audit_persistence,
+        ensure_classified=ensure_classified,
+        chunker_provider=lambda: chunk_legal_act,
+    )
+    job_worker = JobWorker(
+        session_factory,
+        job_handlers,
+        rate_limiter=provider_rate_limiter,
+        poll_interval_seconds=config.job_poll_interval_seconds,
+        lease_timeout_seconds=config.job_lease_timeout_seconds,
+        error_mapper=map_job_error,
+        on_stale_terminal=lambda job: reset_target_after_terminal_interrupt(
+            session_factory, job
+        ),
+    )
+    app.state.job_worker = job_worker
+
+    def _finish_enqueue(job: BackgroundJob, auth: AuthContext) -> JobResponse:
+        if config.job_execution_mode == "inline":
+            job_worker.run_once()
+        with session_factory() as session:
+            loaded = session.scalar(
+                select(BackgroundJob)
+                .options(selectinload(BackgroundJob.created_by))
+                .where(BackgroundJob.id == job.id)
+            )
+            assert loaded is not None
+            return job_response(session, loaded, auth)
+
     _REDACTED_HEADERS = frozenset({"cookie", "set-cookie", "authorization", "x-api-key"})
     _SENSITIVE_PATH_PREFIXES = ("/api/auth", "/api/users", "/api/groups")
     _STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -482,8 +541,11 @@ def create_app(
         response.headers["X-Request-ID"] = request_id
 
         resp_text = "[body logging disabled]"
+        resp_content_type = response.headers.get("content-type", "")
         if is_sensitive_path:
             resp_text = "[redacted sensitive payload]"
+        elif resp_content_type.startswith("text/event-stream"):
+            resp_text = "[sse stream]"
         elif config.trace_log_bodies:
             chunks = [chunk async for chunk in response.body_iterator]
 
@@ -512,7 +574,22 @@ def create_app(
     async def handle_auth_error(request, exc: AuthError):
         return _error_response(request, exc.status_code, exc.code, exc.message)
 
+    @app.exception_handler(DuplicateActiveJobError)
+    async def handle_duplicate_job_error(request, exc: DuplicateActiveJobError):
+        return JSONResponse(
+            status_code=409,
+            content={
+                "error": {
+                    "code": "job_already_running",
+                    "message": str(exc),
+                    "job_id": exc.existing_job_id,
+                }
+            },
+            headers={"X-Request-ID": getattr(request.state, "request_id", "")},
+        )
+
     app.include_router(create_auth_router())
+    app.include_router(create_jobs_router())
 
     @app.exception_handler(ApiError)
     async def handle_api_error(request, exc):
@@ -764,13 +841,33 @@ def create_app(
     @app.post(
         "/api/documents/{document_id}/statements/extract",
         response_model=list[DocumentStatementResponse],
+        responses={202: {"model": JobResponse}},
     )
     def extract_document_statements(
         document_id: int,
         force: bool = Query(default=False),
+        background: bool = Query(default=False),
         auth: AuthContext = Depends(require_permission(Permission.AUDIT_RUN)),
-    ) -> list[DocumentStatementResponse]:
+    ):
         _assert_document_access(document_id, auth)
+        if background:
+            with session_factory() as session:
+                doc = _require_document_access(session.get(Document, document_id), auth)
+                title = doc.title
+                owner_id = doc.user_id
+            job = job_repository.enqueue(
+                job_type=JobType.DOCUMENT_STATEMENTS_EXTRACT,
+                target_type=JobTargetType.DOCUMENT,
+                target_id=document_id,
+                target_title=title,
+                target_owner_user_id=owner_id,
+                created_by_user_id=auth.user.id,
+                payload={"force": force},
+            )
+            return JSONResponse(
+                status_code=202,
+                content=_finish_enqueue(job, auth).model_dump(mode="json"),
+            )
         try:
             audit_persistence().extract_document_statements(document_id, force=force)
         except LookupError as exc:
@@ -1039,17 +1136,62 @@ def create_app(
     @app.post(
         "/api/documents/{document_id}/audit",
         response_model=AuditRequestResponse,
+        responses={202: {"model": JobResponse}},
     )
     def audit_document(
         document_id: int,
         selection: AuditSelectionRequest | None = None,
+        background: bool = Query(default=False),
         auth: AuthContext = Depends(require_permission(Permission.AUDIT_RUN)),
-    ) -> AuditRequestResponse:
+    ):
         _assert_document_access(document_id, auth)
         ensure_classified(document_id)
+        selection_cfg = _selection_config(session_factory, selection)
+        if background:
+            persistence = audit_persistence()
+            try:
+                resolution = persistence.preview(document_id, selection_cfg)
+            except LookupError as exc:
+                raise ApiError(404, "document_not_found", str(exc)) from exc
+            if resolution.status is not ResolutionStatus.READY:
+                raise _selection_error(resolution)
+            with session_factory() as session:
+                doc = _require_document_access(session.get(Document, document_id), auth)
+                if (
+                    doc.statements_version != document_processing.statement_prompt_version
+                    and statement_extractor.chunk_count(doc.raw_text)
+                    > document_processing.entity_max_chunks
+                ):
+                    raise ApiError(
+                        413,
+                        "document_too_large_for_audit",
+                        f"Document exceeds maximum statement chunks ({document_processing.entity_max_chunks})",
+                    )
+                title = doc.title
+                owner_id = doc.user_id
+            payload: dict[str, object] = {}
+            if selection is not None:
+                payload["selection"] = selection.model_dump(mode="json")
+            job = job_repository.enqueue(
+                job_type=JobType.DOCUMENT_AUDIT,
+                target_type=JobTargetType.DOCUMENT,
+                target_id=document_id,
+                target_title=title,
+                target_owner_user_id=owner_id,
+                created_by_user_id=auth.user.id,
+                payload=payload,
+            )
+            with session_factory.begin() as session:
+                doc_row = session.get(Document, document_id)
+                if doc_row is not None:
+                    doc_row.status = DocumentStatus.PROCESSING.value
+            return JSONResponse(
+                status_code=202,
+                content=_finish_enqueue(job, auth).model_dump(mode="json"),
+            )
         try:
             report = audit_persistence().audit_document(
-                document_id, _selection_config(session_factory, selection)
+                document_id, selection_cfg
             )
         except LookupError as exc:
             raise ApiError(404, "document_not_found", str(exc)) from exc
@@ -1544,7 +1686,12 @@ def create_app(
             _rebuild_after_mutation(rebuild_rag_index)
             return response
 
-    @app.post("/api/legal-acts/upload", response_model=LegalActResponse, status_code=201)
+    @app.post(
+        "/api/legal-acts/upload",
+        response_model=LegalActResponse,
+        status_code=201,
+        responses={202: {"model": LegalActEnqueueResponse}},
+    )
     async def upload_legal_act(
         file: UploadFile = File(...),
         code: str = Form(...),
@@ -1552,8 +1699,9 @@ def create_app(
         number: str | None = Form(default=None),
         source_url: str | None = Form(default=None),
         document_types: str | None = Form(default=None),
-        _: AuthContext = Depends(require_permission(Permission.LEGAL_ACTS_EDIT)),
-    ) -> LegalActResponse:
+        background: bool = Query(default=False),
+        auth: AuthContext = Depends(require_permission(Permission.LEGAL_ACTS_EDIT)),
+    ):
         try:
             path, _ = await store_upload(file, config.upload_dir, config.max_upload_bytes)
         except ValueError as exc:
@@ -1570,8 +1718,8 @@ def create_app(
         if not parsed.text.strip():
             raise _empty_document_error()
         logger.info(
-            "Upload legal act: code='%s', title='%s', number='%s', neural_mode='required'",
-            code, title, number,
+            "Upload legal act: code='%s', title='%s', number='%s', background=%s",
+            code, title, number, background,
         )
         with session_factory.begin() as session:
             _require_free_legal_act_code(session, code)
@@ -1581,6 +1729,7 @@ def create_app(
                 number=number,
                 source_url=source_url,
                 article_text=normalize_source_text(parsed.text),
+                processing_status="queued" if background else "uploaded",
                 document_types=_active_document_types(
                     session,
                     [
@@ -1593,6 +1742,25 @@ def create_app(
             session.add(legal_act)
             session.flush()
             legal_act_id = legal_act.id
+        if background:
+            job = job_repository.enqueue(
+                job_type=JobType.LEGAL_ACT_EXTRACT,
+                target_type=JobTargetType.LEGAL_ACT,
+                target_id=legal_act_id,
+                target_title=title,
+                created_by_user_id=auth.user.id,
+                payload={"only_failed": False},
+            )
+            job_resp = await run_in_threadpool(_finish_enqueue, job, auth)
+            with session_factory() as session:
+                act_resp = LegalActResponse.model_validate(session.get(LegalAct, legal_act_id))
+            return JSONResponse(
+                status_code=202,
+                content=LegalActEnqueueResponse(
+                    legal_act=act_resp,
+                    job=job_resp,
+                ).model_dump(mode="json"),
+            )
         logger.info("Saved legal act id=%d. Extracting rules...", legal_act_id)
         # Model and index calls block, so they must not stop the event loop.
         await run_in_threadpool(process_legal_act, legal_act_id)
@@ -1600,16 +1768,43 @@ def create_app(
         with session_factory() as session:
             return LegalActResponse.model_validate(session.get(LegalAct, legal_act_id))
 
-    @app.post("/api/legal-acts/{legal_act_id}/reprocess", response_model=LegalActResponse)
+    @app.post(
+        "/api/legal-acts/{legal_act_id}/reprocess",
+        response_model=LegalActResponse,
+        responses={202: {"model": JobResponse}},
+    )
     def reprocess_legal_act(
         legal_act_id: int,
         only_failed: bool = Query(default=False),
         chunk_id: str | None = Query(default=None),
-        _: AuthContext = Depends(require_permission(Permission.LEGAL_ACTS_EDIT)),
-    ) -> LegalActResponse:
+        background: bool = Query(default=False),
+        auth: AuthContext = Depends(require_permission(Permission.LEGAL_ACTS_EDIT)),
+    ):
         with session_factory() as session:
-            if session.get(LegalAct, legal_act_id) is None:
+            act = session.get(LegalAct, legal_act_id)
+            if act is None:
                 raise ApiError(404, "legal_act_not_found", "Legal act does not exist")
+            act_title = act.title
+        if background:
+            payload: dict[str, object] = {"only_failed": only_failed}
+            if chunk_id:
+                payload["chunk_id"] = chunk_id
+            job = job_repository.enqueue(
+                job_type=JobType.LEGAL_ACT_EXTRACT,
+                target_type=JobTargetType.LEGAL_ACT,
+                target_id=legal_act_id,
+                target_title=act_title,
+                created_by_user_id=auth.user.id,
+                payload=payload,
+            )
+            with session_factory.begin() as session:
+                act_row = session.get(LegalAct, legal_act_id)
+                if act_row is not None:
+                    act_row.processing_status = "queued"
+            return JSONResponse(
+                status_code=202,
+                content=_finish_enqueue(job, auth).model_dump(mode="json"),
+            )
         process_legal_act(legal_act_id, only_failed=only_failed, target_chunk_id=chunk_id)
         _rebuild_after_mutation(rebuild_rag_index)
         with session_factory() as session:

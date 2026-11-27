@@ -201,3 +201,78 @@ class JobWorker:
         signal.signal(signal.SIGTERM, _handle_signal)
         signal.signal(signal.SIGINT, _handle_signal)
         self.run_loop()
+
+
+def main() -> None:
+    """Standalone CLI entrypoint: ``python -m edm_auditor.jobs.worker``."""
+    from edm_auditor.api.config import ApiSettings
+    from edm_auditor.database import Base, create_engine_for, create_session_factory
+    from edm_auditor.jobs.handlers import (
+        build_standalone_handlers,
+        map_job_error,
+        reset_target_after_terminal_interrupt,
+    )
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+    config = ApiSettings.from_env()
+    engine = create_engine_for(
+        config.database_url,
+        pool_size=config.db_pool_size,
+        max_overflow=config.db_max_overflow,
+    )
+    Base.metadata.create_all(engine)
+    session_factory = create_session_factory(engine)
+    handlers = build_standalone_handlers(config, session_factory, engine)
+    rate_limiter = ProviderRateLimiter(session_factory)
+    concurrency = max(1, config.worker_concurrency)
+    workers = [
+        JobWorker(
+            session_factory,
+            handlers,
+            rate_limiter=rate_limiter,
+            worker_id=f"{socket.gethostname()}-{os.getpid()}-w{index + 1}",
+            poll_interval_seconds=config.job_poll_interval_seconds,
+            lease_timeout_seconds=config.job_lease_timeout_seconds,
+            error_mapper=map_job_error,
+            on_stale_terminal=lambda job: reset_target_after_terminal_interrupt(
+                session_factory, job
+            ),
+        )
+        for index in range(concurrency)
+    ]
+
+    logger.info(
+        "Starting EDM-Auditor job worker (concurrency=%d, poll=%.2fs, lease=%.0fs)",
+        concurrency,
+        config.job_poll_interval_seconds,
+        config.job_lease_timeout_seconds,
+    )
+    try:
+        if len(workers) == 1:
+            workers[0].run_forever_with_signals()
+        else:
+            stop_all = threading.Event()
+
+            def _stop_signal(signum: int, _frame: Any) -> None:
+                logger.info("Received signal %s; stopping %d workers", signum, len(workers))
+                stop_all.set()
+                for w in workers:
+                    w._stop_event.set()
+
+            signal.signal(signal.SIGTERM, _stop_signal)
+            signal.signal(signal.SIGINT, _stop_signal)
+            for w in workers:
+                w.start()
+            while not stop_all.wait(0.5):
+                pass
+            for w in workers:
+                w.stop(timeout=10.0)
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    main()

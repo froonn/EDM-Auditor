@@ -547,3 +547,41 @@ class AuthAuditLogResponse(BaseModel):
     details: dict[str, Any] = Field(default_factory=dict)
     ip_address: str | None = None
     created_at: datetime
+
+
+class JobResponse(BaseModel):
+    id: int
+    job_type: str
+    status: str
+    target_type: str
+    target_id: int
+    target_title: str
+    created_by_user_id: int | None = None
+    created_by_username: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+    result: dict[str, Any] | None = None
+    progress_current: int = 0
+    progress_total: int = 0
+    progress_percent: int | None = None
+    stage: str = "queued"
+    stage_message: str = ""
+    cancel_requested: bool = False
+    attempt: int = 0
+    max_attempts: int = 3
+    error_code: str | None = None
+    error_message: str | None = None
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    updated_at: datetime
+    can_cancel: bool = False
+    can_retry: bool = False
+
+
+class LegalActEnqueueResponse(BaseModel):
+    legal_act: LegalActResponse
+    job: JobResponse
+
+
+class JobRetryRequest(BaseModel):
+    only_failed: bool | None = None
