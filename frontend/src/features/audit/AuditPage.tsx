@@ -57,10 +57,8 @@ function AuditScreen({ documentId }: { documentId: number }) {
   return (
     <div className="space-y-4">
       <AuditHeader document={document.data} hasReport={Boolean(report.data)} runner={runner} />
-      <Can permission="audit.run">
-        <AuditRunStatus runner={runner} />
-      </Can>
-      {document.data.status === "processing" && !runner.audit.isPending && (
+      <AuditRunStatus runner={runner} />
+      {document.data.status === "processing" && !runner.audit.isPending && !runner.activeJob && (
         <p role="status" className="rounded-lg border border-primary/30 bg-accent p-3 text-sm">
           {t("audit.processing")}
         </p>

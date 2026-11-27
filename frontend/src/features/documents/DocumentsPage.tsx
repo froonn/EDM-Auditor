@@ -36,6 +36,10 @@ export function DocumentsPage() {
     queryKey: queryKeys.documents(page),
     queryFn: ({ signal }) => api.documents.list(page, signal),
     placeholderData: keepPreviousData,
+    refetchInterval: (state) => {
+      const items = state.state.data?.items ?? [];
+      return items.some((doc) => doc.status === "processing") ? 4000 : false;
+    },
   });
   const remove = useMutation({
     mutationFn: (id: number) => api.documents.remove(id),

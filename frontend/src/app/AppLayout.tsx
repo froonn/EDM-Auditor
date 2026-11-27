@@ -1,7 +1,9 @@
+import { LoaderCircle } from "lucide-react";
 import { NavLink, Outlet } from "react-router";
 
 import { useAuth } from "@/auth/AuthProvider";
 import { UserMenu } from "@/features/auth/UserMenu";
+import { useActiveJobs } from "@/features/queries";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -11,6 +13,8 @@ export function AppLayout() {
   const { t } = useI18n();
   const { can } = useAuth();
   const menu = APP_ROUTES.filter((route) => route.icon && can(route.permission));
+  const activeJobs = useActiveJobs();
+  const activeCount = activeJobs.data?.total ?? 0;
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -35,6 +39,15 @@ export function AppLayout() {
               >
                 {Icon && <Icon aria-hidden className="size-4" />}
                 {t(titleKey)}
+                {path === "/jobs" && activeCount > 0 && (
+                  <span
+                    aria-label={t("jobs.activeBadge", { count: activeCount })}
+                    className="inline-flex items-center gap-1 rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-semibold text-primary-foreground tabular-nums"
+                  >
+                    <LoaderCircle aria-hidden className="size-3 animate-spin" />
+                    {activeCount}
+                  </span>
+                )}
               </NavLink>
             ))}
           </nav>

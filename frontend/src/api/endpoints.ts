@@ -16,9 +16,14 @@ import type {
   GroupItem,
   GroupKind,
   GroupUpdate,
+  JobItem,
+  JobStatus,
+  JobTargetType,
+  JobType,
   LegalAct,
   LegalActDetail,
   LegalActDiagnostics,
+  LegalActEnqueue,
   PermissionInfo,
   Report,
   ReportListItem,
@@ -183,8 +188,12 @@ export const api = {
     preview: (id: number, selection: AuditSelection) =>
       apiRequest<AuditPreview>(`/api/documents/${id}/audit/preview`, { method: "POST", json: selection }),
     /** Calls the models; never repeat it automatically. */
-    audit: (id: number, selection?: AuditSelection) =>
-      apiRequest<AuditResult>(`/api/documents/${id}/audit`, { method: "POST", json: selection ?? {} }),
+    audit: (id: number, selection?: AuditSelection, background = true) =>
+      apiRequest<AuditResult | JobItem>(`/api/documents/${id}/audit`, {
+        method: "POST",
+        query: background ? { background: true } : undefined,
+        json: selection ?? {},
+      }),
     /** The newest report, or `null` before the first audit. */
     report: async (id: number, reportId?: number, signal?: AbortSignal): Promise<Report | null> => {
       try {
@@ -245,7 +254,11 @@ export const api = {
     diagnostics: (id: number, signal?: AbortSignal) =>
       apiRequest<LegalActDiagnostics>(`/api/legal-acts/${id}/diagnostics`, { signal }),
     /** Calls the model for every chunk of the act; never repeat it automatically. */
-    upload: (file: File, fields: { code: string; title: string; number?: string; source_url?: string; document_types: string[] }) => {
+    upload: (
+      file: File,
+      fields: { code: string; title: string; number?: string; source_url?: string; document_types: string[] },
+      background = true,
+    ) => {
       const form = new FormData();
       form.append("file", file);
       form.append("code", fields.code);
@@ -253,17 +266,57 @@ export const api = {
       if (fields.number) form.append("number", fields.number);
       if (fields.source_url) form.append("source_url", fields.source_url);
       if (fields.document_types.length > 0) form.append("document_types", fields.document_types.join(","));
-      return apiRequest<LegalAct>("/api/legal-acts/upload", { form });
+      return apiRequest<LegalAct | LegalActEnqueue>("/api/legal-acts/upload", {
+        form,
+        query: background ? { background: true } : undefined,
+      });
     },
     update: (id: number, changes: Partial<Pick<LegalActDetail, "code" | "title" | "number" | "source_url" | "article_text" | "document_types">>) =>
       apiRequest<LegalAct>(`/api/legal-acts/${id}`, { method: "PATCH", json: changes }),
     /** Calls the model again and replaces the generated rules (optionally only failed or one chunk). */
-    reprocess: (id: number, options?: { only_failed?: boolean; chunk_id?: string }) =>
-      apiRequest<LegalAct>(`/api/legal-acts/${id}/reprocess`, {
+    reprocess: (id: number, options?: { only_failed?: boolean; chunk_id?: string }, background = true) =>
+      apiRequest<LegalAct | JobItem>(`/api/legal-acts/${id}/reprocess`, {
         method: "POST",
-        query: options ? { only_failed: options.only_failed, chunk_id: options.chunk_id } : undefined,
+        query: {
+          only_failed: options?.only_failed,
+          chunk_id: options?.chunk_id,
+          ...(background ? { background: true } : {}),
+        },
       }),
     remove: (id: number) => apiRequest<void>(`/api/legal-acts/${id}`, { method: "DELETE" }),
+  },
+
+  jobs: {
+    list: (
+      params: PageRequest & {
+        status?: JobStatus | "";
+        active_only?: boolean;
+        job_type?: JobType | "";
+        target_type?: JobTargetType | "";
+        target_id?: number;
+      },
+      signal?: AbortSignal,
+    ) =>
+      apiRequestPage<JobItem>("/api/jobs", {
+        query: {
+          limit: params.limit,
+          offset: params.offset,
+          status: params.status || undefined,
+          active_only: params.active_only || undefined,
+          job_type: params.job_type || undefined,
+          target_type: params.target_type || undefined,
+          target_id: params.target_id,
+        },
+        signal,
+      }),
+    get: (id: number, signal?: AbortSignal) => apiRequest<JobItem>(`/api/jobs/${id}`, { signal }),
+    cancel: (id: number) => apiRequest<JobItem>(`/api/jobs/${id}/cancel`, { method: "POST" }),
+    retry: (id: number, options?: { only_failed?: boolean }) =>
+      apiRequest<JobItem>(`/api/jobs/${id}/retry`, {
+        method: "POST",
+        json: options ?? {},
+      }),
+    eventsUrl: (id: number) => `/api/jobs/${id}/events`,
   },
 
   rules: {

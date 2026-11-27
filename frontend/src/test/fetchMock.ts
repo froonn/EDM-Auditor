@@ -14,7 +14,11 @@ export function mockApi(routes: Record<string, Handler>) {
     const key = `${method} ${url.pathname}`;
     calls.push({ method, path: url.pathname, url, init });
     const handler = routes[key];
-    if (!handler) throw new Error(`Unexpected request: ${key}`);
+    if (!handler) {
+      // AppLayout polls active background jobs on every screen; default to an empty list unless mocked.
+      if (key === "GET /api/jobs") return page([]);
+      throw new Error(`Unexpected request: ${key}`);
+    }
     return handler({ url, init });
   });
   vi.stubGlobal("fetch", fetchMock);

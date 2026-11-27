@@ -1,4 +1,4 @@
-import type { ClassificationStatus, DocumentStatus, LegalActStatus, Severity } from "@/api/types";
+import type { ClassificationStatus, DocumentStatus, JobStatus, LegalActStatus, Severity } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -43,12 +43,20 @@ const STATUS_TONES = {
   } satisfies Record<ClassificationStatus, Tone>,
   legalAct: {
     uploaded: "neutral",
+    queued: "progress",
     processing: "progress",
     completed: "success",
     partial: "warning",
     failed: "danger",
     needs_reprocessing: "warning",
   } satisfies Record<LegalActStatus, Tone>,
+  job: {
+    queued: "neutral",
+    running: "progress",
+    completed: "success",
+    failed: "danger",
+    cancelled: "warning",
+  } satisfies Record<JobStatus, Tone>,
 };
 
 export type StatusKind = keyof typeof STATUS_TONES;

@@ -1,4 +1,4 @@
-import { BookOpen, FileText, ListChecks, Shield, Tags, Users, type LucideIcon } from "lucide-react";
+import { Activity, BookOpen, FileText, ListChecks, Shield, Tags, Users, type LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import type { Permission } from "@/auth/permissions";
@@ -7,6 +7,7 @@ import { AuditPage } from "@/features/audit/AuditPage";
 import { DocumentsPage } from "@/features/documents/DocumentsPage";
 import { DocumentTypesPage } from "@/features/documentTypes/DocumentTypesPage";
 import { GroupsPage } from "@/features/groups/GroupsPage";
+import { JobsPage } from "@/features/jobs/JobsPage";
 import { LegalActPage } from "@/features/legalActs/LegalActPage";
 import { LegalActsPage } from "@/features/legalActs/LegalActsPage";
 import { RuleEditPage } from "@/features/rules/RuleEditPage";
@@ -42,6 +43,7 @@ export const APP_ROUTES: readonly AppRoute[] = [
     Component: DocumentTypesPage,
     icon: Tags,
   },
+  { path: "/jobs", titleKey: "nav.jobs", permission: "reports.read", Component: JobsPage, icon: Activity },
   { path: "/users", titleKey: "nav.users", permission: "users.manage", Component: UsersPage, icon: Users },
   { path: "/groups", titleKey: "nav.groups", permission: "groups.manage", Component: GroupsPage, icon: Shield },
 ];

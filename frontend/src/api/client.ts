@@ -16,13 +16,21 @@ export class ApiError extends Error {
   readonly code: string;
   /** The server's technical message, shown only as details. */
   readonly serverMessage: string | undefined;
+  /** Optional active job ID returned by 409 job_already_running. */
+  readonly jobId: number | undefined;
 
-  constructor(status: number, code: string, serverMessage?: string, options?: ErrorOptions) {
+  constructor(
+    status: number,
+    code: string,
+    serverMessage?: string,
+    options?: ErrorOptions & { jobId?: number },
+  ) {
     super(serverMessage ? `${code}: ${serverMessage}` : code, options);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.serverMessage = serverMessage;
+    this.jobId = options?.jobId;
   }
 
   get isNetworkError(): boolean {
@@ -111,10 +119,13 @@ async function errorFromResponse(response: Response): Promise<ApiError> {
   } catch {
     payload = undefined;
   }
-  const error = (payload as { error?: { code?: unknown; message?: unknown } } | undefined)?.error;
+  const error = (
+    payload as { error?: { code?: unknown; message?: unknown; job_id?: unknown } } | undefined
+  )?.error;
   if (error && typeof error.code === "string") {
     const message = typeof error.message === "string" ? error.message : undefined;
-    return new ApiError(response.status, error.code, message);
+    const jobId = typeof error.job_id === "number" ? error.job_id : undefined;
+    return new ApiError(response.status, error.code, message, { jobId });
   }
   // A proxy or a future authorization layer may answer without the API error format.
   if (response.status === 401) return new ApiError(401, CLIENT_ERROR_CODES.unauthorized);

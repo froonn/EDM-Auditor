@@ -3,16 +3,17 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 
 import { api } from "@/api/endpoints";
-import type { LegalAct } from "@/api/types";
+import { isLegalActEnqueue, type JobItem, type LegalAct } from "@/api/types";
 import { Can } from "@/auth/Can";
 import { StatusBadge } from "@/components/badges";
 import { DataTable, type Column } from "@/components/DataTable";
 import { ErrorAlert } from "@/components/ErrorAlert";
 import { FileDropZone } from "@/components/FileDropZone";
+import { JobProgressCard } from "@/components/JobProgressCard";
 import { LongOperation } from "@/components/LongOperation";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Panel } from "@/components/ui/form";
-import { invalidateCatalog, queryKeys, useDocumentTypes } from "@/features/queries";
+import { invalidateCatalog, queryKeys, useDocumentTypes, useJobStream } from "@/features/queries";
 import { TypeChecklist } from "@/features/shared/TypeChecklist";
 import { useI18n } from "@/i18n";
 
@@ -39,6 +40,12 @@ export function LegalActsPage() {
     queryKey: queryKeys.legalActPage(request),
     queryFn: ({ signal }) => api.legalActs.list(request, signal),
     placeholderData: keepPreviousData,
+    refetchInterval: (state) => {
+      const items = state.state.data?.items ?? [];
+      return items.some((item) => item.processing_status === "queued" || item.processing_status === "processing")
+        ? 3000
+        : false;
+    },
   });
 
   const columns: Column<LegalAct>[] = [
@@ -132,6 +139,11 @@ function UploadLegalAct() {
   const [number, setNumber] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
   const [types, setTypes] = useState<string[]>([]);
+  const [trackedJob, setTrackedJob] = useState<JobItem | null>(null);
+  const [syncAct, setSyncAct] = useState<LegalAct | null>(null);
+
+  const liveJob = useJobStream(trackedJob?.id ?? null, { initialJob: trackedJob });
+  const activeJob = liveJob.data ?? trackedJob;
 
   const upload = useMutation({
     mutationFn: (selected: File) =>
@@ -142,16 +154,26 @@ function UploadLegalAct() {
         source_url: sourceUrl.trim(),
         document_types: types,
       }),
-    onSuccess: () => {
+    onSuccess: (response) => {
       setFile(null);
       setCode("");
       setTitle("");
       setNumber("");
       setSourceUrl("");
       setTypes([]);
+      if (isLegalActEnqueue(response)) {
+        setSyncAct(null);
+        setTrackedJob(response.job);
+      } else {
+        setTrackedJob(null);
+        setSyncAct(response);
+      }
     },
     // A failed extraction still saves the act, so the list is refreshed either way.
-    onSettled: () => invalidateCatalog(queryClient),
+    onSettled: () => {
+      void invalidateCatalog(queryClient);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.allJobs });
+    },
   });
 
   const choose = (selected: File | undefined) => {
@@ -166,7 +188,7 @@ function UploadLegalAct() {
   };
   const submit = () => file && upload.mutate(file);
   const ready = Boolean(file && code.trim() && title.trim());
-  const failed = upload.data && upload.data.processing_status === "failed";
+  const failed = syncAct && syncAct.processing_status === "failed";
 
   return (
     <Panel title={t("legalActs.upload")}>
@@ -205,25 +227,28 @@ function UploadLegalAct() {
         </p>
       )}
       {upload.isPending && <LongOperation label={t("legalActs.uploadRunning")} />}
+      {activeJob && (
+        <JobProgressCard job={activeJob} onRetried={(next) => setTrackedJob(next)} />
+      )}
       {upload.isError && (
         <div className="space-y-1">
           <ErrorAlert error={upload.error} />
           <p className="text-xs text-muted-foreground">{t("legalActs.uploadErrorHint")}</p>
         </div>
       )}
-      {upload.data && (
+      {syncAct && (
         <p role="status" className={failed ? "text-sm text-warning" : "text-sm text-success"}>
           {failed ? (
             t("legalActs.uploadFailed")
           ) : (
             t("legalActs.uploadDone", {
-              title: upload.data.title,
-              accepted: upload.data.rules_accepted ?? 0,
-              rejected: upload.data.rules_rejected ?? 0,
+              title: syncAct.title,
+              accepted: syncAct.rules_accepted ?? 0,
+              rejected: syncAct.rules_rejected ?? 0,
             })
           )}{" "}
-          <Link to={`/legal-acts/${upload.data.id}`} className="text-primary underline">
-            {upload.data.code}
+          <Link to={`/legal-acts/${syncAct.id}`} className="text-primary underline">
+            {syncAct.code}
           </Link>
         </p>
       )}

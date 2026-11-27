@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type PageRequest } from "@/api/endpoints";
+import { useAuth } from "@/auth/AuthProvider";
 import { useI18n } from "@/i18n";
-import type { AuditSelection, DocumentDetail } from "@/api/types";
+import type { AuditSelection, DocumentDetail, JobItem, JobTargetType } from "@/api/types";
 
 export const queryKeys = {
   documents: (page: PageRequest & { status?: string }) => ["documents", page] as const,
@@ -34,7 +35,17 @@ export const queryKeys = {
   allGroups: ["groups"] as const,
   permissionsCatalog: ["permissions"] as const,
   authAuditLog: (request: object) => ["authAuditLog", request] as const,
+  jobs: (request: object) => ["jobs", request] as const,
+  allJobs: ["jobs"] as const,
+  activeJobs: ["jobs", "active"] as const,
+  job: (id: number) => ["jobs", "one", id] as const,
+  targetActiveJobs: (targetType: JobTargetType, targetId: number) =>
+    ["jobs", "target", targetType, targetId] as const,
 };
+
+export function isActiveJobStatus(status: string | undefined): boolean {
+  return status === "queued" || status === "running";
+}
 
 /**
  * Legal acts, rules and document types depend on each other: an upload adds rules and may add
@@ -107,6 +118,168 @@ export function useRunAudit(document: Pick<DocumentDetail, "id">) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (selection: AuditSelection | undefined) => api.documents.audit(document.id, selection),
-    onSettled: () => invalidateDocument(queryClient, document.id),
+    onSettled: () => {
+      void invalidateDocument(queryClient, document.id);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.allJobs });
+    },
+  });
+}
+
+/** Active background jobs visible to the signed-in user (drives header badge and live tables). */
+export function useActiveJobs() {
+  const { can } = useAuth();
+  const enabled = can("reports.read") || can("legal_acts.read") || can("audit.run");
+  return useQuery({
+    queryKey: queryKeys.activeJobs,
+    queryFn: ({ signal }) => api.jobs.list({ limit: 50, offset: 0, active_only: true }, signal),
+    enabled,
+    refetchInterval: (state) => ((state.state.data?.total ?? 0) > 0 ? 3000 : 15_000),
+  });
+}
+
+/** Find an active background job currently running for a specific document or legal act. */
+export function useTargetActiveJob(targetType: JobTargetType, targetId: number, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.targetActiveJobs(targetType, targetId),
+    queryFn: async ({ signal }) => {
+      const result = await api.jobs.list(
+        { limit: 1, offset: 0, active_only: true, target_type: targetType, target_id: targetId },
+        signal,
+      );
+      return result.items[0] ?? null;
+    },
+    enabled,
+    refetchInterval: (state) => (state.state.data ? 3000 : false),
+  });
+}
+
+/**
+ * Live tracker for a single background job.
+ * Uses SSE (`/api/jobs/{id}/events`) when supported by the browser and automatically falls back
+ * to polling (`GET /api/jobs/{id}` every 2s) if SSE drops or is unavailable (e.g. in jsdom tests).
+ */
+export function useJobStream(
+  jobId: number | null,
+  options?: {
+    initialJob?: JobItem | null;
+    onTerminal?: (job: JobItem) => void;
+    onComplete?: (job: JobItem) => void;
+  },
+) {
+  const queryClient = useQueryClient();
+  const [sseConnected, setSseConnected] = useState(false);
+  const terminalNotifiedFor = useRef<number | null>(null);
+  const lastProgress = useRef<number | null>(null);
+  const onTerminalRef = useRef(options?.onTerminal);
+  const onCompleteRef = useRef(options?.onComplete);
+  onTerminalRef.current = options?.onTerminal;
+  onCompleteRef.current = options?.onComplete;
+
+  const query = useQuery({
+    queryKey: jobId !== null ? queryKeys.job(jobId) : ["jobs", "none"],
+    queryFn: ({ signal }) => api.jobs.get(jobId!, signal),
+    enabled: jobId !== null,
+    initialData: options?.initialJob ?? undefined,
+    refetchInterval: (state) => {
+      const status = state.state.data?.status;
+      if (jobId === null) return false;
+      if (status && !isActiveJobStatus(status)) return false;
+      return sseConnected ? false : 2000;
+    },
+  });
+
+  const job = query.data ?? null;
+  const active = job === null || isActiveJobStatus(job.status);
+
+  useEffect(() => {
+    if (jobId === null || !active || typeof EventSource === "undefined") {
+      setSseConnected(false);
+      return;
+    }
+    let closed = false;
+    const source = new EventSource(api.jobs.eventsUrl(jobId), { withCredentials: true });
+    source.onopen = () => {
+      if (!closed) setSseConnected(true);
+    };
+    const handleJobEvent = (event: MessageEvent<string>) => {
+      if (closed) return;
+      try {
+        const parsed = JSON.parse(event.data) as JobItem;
+        queryClient.setQueryData(queryKeys.job(jobId), parsed);
+        if (!isActiveJobStatus(parsed.status)) {
+          source.close();
+          setSseConnected(false);
+        }
+      } catch {
+        // Ignore malformed SSE frames and let polling/reconnect recover.
+      }
+    };
+    source.addEventListener("job", handleJobEvent as EventListener);
+    source.onerror = () => {
+      if (!closed) {
+        setSseConnected(false);
+        source.close();
+      }
+    };
+    return () => {
+      closed = true;
+      setSseConnected(false);
+      source.close();
+    };
+  }, [jobId, active, queryClient]);
+
+  // Refresh legal act diagnostics live as chunks advance, and refresh resources on completion.
+  useEffect(() => {
+    if (!job) return;
+    if (
+      job.target_type === "legal_act" &&
+      lastProgress.current !== null &&
+      job.progress_current > lastProgress.current
+    ) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.legalAct(job.target_id) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.diagnostics(job.target_id) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.legalActRules(job.target_id) });
+    }
+    lastProgress.current = job.progress_current;
+
+    if (!isActiveJobStatus(job.status) && terminalNotifiedFor.current !== job.id) {
+      terminalNotifiedFor.current = job.id;
+      void queryClient.invalidateQueries({ queryKey: queryKeys.allJobs });
+      if (job.target_type === "legal_act") {
+        void invalidateCatalog(queryClient);
+      } else if (job.target_type === "document") {
+        void invalidateDocument(queryClient, job.target_id);
+      }
+      onTerminalRef.current?.(job);
+      if (job.status === "completed") {
+        onCompleteRef.current?.(job);
+      }
+    }
+  }, [job, queryClient]);
+
+  return query;
+}
+
+export function useCancelJob() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: number) => api.jobs.cancel(jobId),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(queryKeys.job(updated.id), updated);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.allJobs });
+    },
+  });
+}
+
+export function useRetryJob() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ jobId, only_failed }: { jobId: number; only_failed?: boolean }) =>
+      api.jobs.retry(jobId, only_failed !== undefined ? { only_failed } : undefined),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.allJobs });
+    },
   });
 }

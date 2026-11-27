@@ -3,19 +3,27 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
+import { ApiError } from "@/api/client";
 import { api } from "@/api/endpoints";
-import type { LegalActDetail } from "@/api/types";
+import { isJobItem, type JobItem, type LegalActDetail } from "@/api/types";
 import { useAuth } from "@/auth/AuthProvider";
 import { Can } from "@/auth/Can";
 import { SeverityBadge, StatusBadge } from "@/components/badges";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DataTable } from "@/components/DataTable";
 import { ErrorAlert } from "@/components/ErrorAlert";
+import { JobProgressCard } from "@/components/JobProgressCard";
 import { LongOperation } from "@/components/LongOperation";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Panel, Textarea } from "@/components/ui/form";
 import { editableText } from "@/features/audit/textFormat";
-import { invalidateCatalog, queryKeys } from "@/features/queries";
+import {
+  invalidateCatalog,
+  isActiveJobStatus,
+  queryKeys,
+  useJobStream,
+  useTargetActiveJob,
+} from "@/features/queries";
 import { TypeChecklist } from "@/features/shared/TypeChecklist";
 import { useI18n } from "@/i18n";
 import { NotFoundPage } from "@/pages/NotFoundPage";
@@ -32,10 +40,33 @@ function LegalActScreen({ id }: { id: number }) {
   const act = useQuery({ queryKey: queryKeys.legalAct(id), queryFn: ({ signal }) => api.legalActs.get(id, signal) });
   const [confirmReprocess, setConfirmReprocess] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [trackedJob, setTrackedJob] = useState<JobItem | null>(null);
+  const [attachedJobId, setAttachedJobId] = useState<number | null>(null);
+
+  const discoveredJob = useTargetActiveJob("legal_act", id);
+  const effectiveJobId = trackedJob?.id ?? attachedJobId ?? discoveredJob.data?.id ?? null;
+  const liveJob = useJobStream(effectiveJobId, {
+    initialJob: trackedJob ?? discoveredJob.data ?? undefined,
+  });
+  const activeJob = liveJob.data ?? trackedJob ?? discoveredJob.data ?? null;
 
   const reprocess = useMutation({
     mutationFn: () => api.legalActs.reprocess(id),
-    onSettled: () => invalidateCatalog(queryClient),
+    onSuccess: (response) => {
+      if (isJobItem(response)) {
+        setTrackedJob(response);
+        setAttachedJobId(response.id);
+      }
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === "job_already_running" && error.jobId) {
+        setAttachedJobId(error.jobId);
+      }
+    },
+    onSettled: () => {
+      void invalidateCatalog(queryClient);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.allJobs });
+    },
   });
   const remove = useMutation({
     mutationFn: () => api.legalActs.remove(id),
@@ -46,7 +77,8 @@ function LegalActScreen({ id }: { id: number }) {
   if (act.isError) return <ErrorAlert error={act.error} onRetry={() => void act.refetch()} />;
   if (!act.data) return <p role="status">{t("table.loading")}</p>;
   const data = act.data;
-  const busy = reprocess.isPending || remove.isPending;
+  const jobRunning = Boolean(activeJob && isActiveJobStatus(activeJob.status));
+  const busy = reprocess.isPending || remove.isPending || jobRunning;
 
   return (
     <div className="space-y-4">
@@ -81,6 +113,16 @@ function LegalActScreen({ id }: { id: number }) {
         </p>
       )}
       {reprocess.isPending && <LongOperation label={t("legalActs.reprocessRunning")} />}
+      {activeJob && (
+        <JobProgressCard
+          job={activeJob}
+          showTargetLink={false}
+          onRetried={(next) => {
+            setTrackedJob(next);
+            setAttachedJobId(next.id);
+          }}
+        />
+      )}
       {reprocess.isError && <ErrorAlert error={reprocess.error} onRetry={() => reprocess.mutate()} />}
       {remove.isError && <ErrorAlert error={remove.error} />}
 
@@ -88,7 +130,14 @@ function LegalActScreen({ id }: { id: number }) {
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-4">
         <LegalActForm key={data.id} act={data} />
         <div className="space-y-4">
-          <Diagnostics id={id} busy={busy} />
+          <Diagnostics
+            id={id}
+            busy={busy}
+            onJobEnqueued={(job) => {
+              setTrackedJob(job);
+              setAttachedJobId(job.id);
+            }}
+          />
           <ActRules id={id} />
         </div>
       </div>
@@ -204,7 +253,15 @@ function parseSkippedNorms(
   return result;
 }
 
-function Diagnostics({ id, busy }: { id: number; busy: boolean }) {
+function Diagnostics({
+  id,
+  busy,
+  onJobEnqueued,
+}: {
+  id: number;
+  busy: boolean;
+  onJobEnqueued?: (job: JobItem) => void;
+}) {
   const { t, tOptional } = useI18n();
   const queryClient = useQueryClient();
   const diagnostics = useQuery({
@@ -213,7 +270,13 @@ function Diagnostics({ id, busy }: { id: number; busy: boolean }) {
   });
   const reprocessSelected = useMutation({
     mutationFn: (options: { only_failed?: boolean; chunk_id?: string }) => api.legalActs.reprocess(id, options),
-    onSettled: () => invalidateCatalog(queryClient),
+    onSuccess: (response) => {
+      if (isJobItem(response)) onJobEnqueued?.(response);
+    },
+    onSettled: () => {
+      void invalidateCatalog(queryClient);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.allJobs });
+    },
   });
 
   const rows = diagnostics.data?.diagnostics ?? [];

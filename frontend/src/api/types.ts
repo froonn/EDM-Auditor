@@ -72,8 +72,67 @@ export type DocumentStatus = "uploaded" | "processing" | "audited" | "error";
 export type ClassificationStatus = "pending" | "classified" | "needs_review" | "unknown";
 export type LegalActStatus =
   | "uploaded"
+  | "queued"
   | "processing"
   | "completed"
   | "partial"
   | "failed"
   | "needs_reprocessing";
+
+export type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type JobType = "legal_act_extract" | "document_audit" | "document_statements_extract";
+export type JobTargetType = "legal_act" | "document";
+
+export interface JobItem {
+  id: number;
+  job_type: JobType;
+  status: JobStatus;
+  target_type: JobTargetType;
+  target_id: number;
+  target_title: string;
+  created_by_user_id?: number | null;
+  created_by_username?: string | null;
+  payload: Record<string, unknown>;
+  result?: Record<string, unknown> | null;
+  progress_current: number;
+  progress_total: number;
+  progress_percent: number | null;
+  stage: string;
+  stage_message: string;
+  cancel_requested: boolean;
+  attempt: number;
+  max_attempts: number;
+  error_code?: string | null;
+  error_message?: string | null;
+  created_at: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  updated_at: string;
+  can_cancel: boolean;
+  can_retry: boolean;
+}
+
+export interface LegalActEnqueue {
+  legal_act: LegalAct;
+  job: JobItem;
+}
+
+export function isJobItem(value: unknown): value is JobItem {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "job_type" in value &&
+    "target_type" in value &&
+    "progress_current" in value
+  );
+}
+
+export function isLegalActEnqueue(value: unknown): value is LegalActEnqueue {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "legal_act" in value &&
+    "job" in value &&
+    isJobItem((value as { job?: unknown }).job)
+  );
+}
