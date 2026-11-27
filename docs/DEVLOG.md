@@ -85,6 +85,15 @@
 
 ## Журнал
 
+### 2026-11-27: интеграционные тесты PostgreSQL 17 для `background_jobs` и проверка Docker-стека
+
+- В `test_postgresql_integration.py` добавлен тест `test_background_jobs_skip_locked_and_pg_rate_limiter`
+  (проверка `FOR UPDATE SKIP LOCKED`, частичного уникального индекса `uq_background_jobs_active_target`,
+  межпроцессного `ProviderRateLimiter` и отката/наката миграции `0015_background_jobs`).
+- Проверен полный стек Docker Compose (`postgres`, `backend`, `worker`, `frontend` на `:8088`),
+  пройдены все тесты бэкенда (416 SQLite + 4 PostgreSQL 17), все тесты фронтенда (136/136) и
+  импорт всех 89 модулей на Python 3.13.
+
 ### 2026-11-27: справочник схемы базы данных `docs/DATABASE.md`
 
 - Создан актуальный справочник [`DATABASE.md`](DATABASE.md) с описанием всех 24 таблиц БД

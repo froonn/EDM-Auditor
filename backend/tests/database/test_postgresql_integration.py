@@ -124,11 +124,64 @@ def test_alembic_full_chain_and_jsonb_timestamptz_on_postgresql(clean_pg_url: st
                     )
                 )
 
-        # Downgrade 0014 -> 0013 and re-upgrade -> head cleanly.
+        # Downgrade 0015 -> 0013 and re-upgrade -> head cleanly.
         command.downgrade(cfg, "0013_auth_groups_rbac")
+        assert not inspect(engine).has_table("background_jobs")
         assert not inspect(engine).has_table("rag_vectors")
         command.upgrade(cfg, "head")
         assert inspect(engine).has_table("rag_vectors")
+        assert inspect(engine).has_table("background_jobs")
+        assert inspect(engine).has_table("provider_rate_limits")
+    finally:
+        engine.dispose()
+
+
+def test_background_jobs_skip_locked_and_pg_rate_limiter(clean_pg_url: str) -> None:
+    from edm_auditor.database.enums import JobTargetType, JobType
+    from edm_auditor.jobs import DuplicateActiveJobError, JobRepository, ProviderRateLimiter
+
+    command.upgrade(_alembic_cfg(clean_pg_url), "head")
+    engine = create_engine_for(clean_pg_url)
+    sf = create_session_factory(engine)
+    try:
+        repo = JobRepository(sf)
+        j1 = repo.enqueue(
+            job_type=JobType.LEGAL_ACT_EXTRACT,
+            target_type=JobTargetType.LEGAL_ACT,
+            target_id=1,
+            target_title="Act 1",
+        )
+        j2 = repo.enqueue(
+            job_type=JobType.LEGAL_ACT_EXTRACT,
+            target_type=JobTargetType.LEGAL_ACT,
+            target_id=2,
+            target_title="Act 2",
+        )
+        # Duplicate active job for same target is rejected by partial unique index.
+        with pytest.raises(DuplicateActiveJobError) as exc_info:
+            repo.enqueue(
+                job_type=JobType.LEGAL_ACT_EXTRACT,
+                target_type=JobTargetType.LEGAL_ACT,
+                target_id=1,
+                target_title="Act 1",
+            )
+        assert exc_info.value.existing_job_id == j1.id
+
+        # Two workers claim distinct jobs via FOR UPDATE SKIP LOCKED.
+        claimed_a = repo.claim_next("pg-worker-a")
+        claimed_b = repo.claim_next("pg-worker-b")
+        assert claimed_a is not None and claimed_b is not None
+        assert {claimed_a.id, claimed_b.id} == {j1.id, j2.id}
+        assert repo.claim_next("pg-worker-c") is None
+
+        # PostgreSQL-backed ProviderRateLimiter persists slots across instances.
+        slept: list[float] = []
+        limiter_a = ProviderRateLimiter(sf, sleep_fn=slept.append)
+        limiter_b = ProviderRateLimiter(sf, sleep_fn=slept.append)
+        assert limiter_a.acquire("google-ai-studio:gemini", 60.0) == 0.0
+        waited = limiter_b.acquire("google-ai-studio:gemini", 60.0)
+        assert waited > 0.0
+        assert sum(slept) > 0.0
     finally:
         engine.dispose()
 
