@@ -745,3 +745,96 @@ class RagVector(Base):
     chunking_version: Mapped[str] = mapped_column(String(50))
     source_hash: Mapped[str] = mapped_column(String(64), default="")
     embedding: Mapped[Any] = mapped_column(VectorColumn())
+
+
+class BackgroundJob(Base):
+    """Persistent background task queued and processed via PostgreSQL/SQLite."""
+
+    __tablename__ = "background_jobs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_type: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    target_type: Mapped[str] = mapped_column(String(30))
+    target_id: Mapped[int] = mapped_column(Integer)
+    target_title: Mapped[str] = mapped_column(String(500), default="")
+    target_owner_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    payload_json: Mapped[str] = mapped_column(JsonText(), default="{}")
+    result_json: Mapped[str | None] = mapped_column(JsonText(), nullable=True)
+    progress_current: Mapped[int] = mapped_column(Integer, default=0)
+    progress_total: Mapped[int] = mapped_column(Integer, default=0)
+    stage: Mapped[str] = mapped_column(String(50), default="queued")
+    stage_message: Mapped[str] = mapped_column(String(500), default="")
+    cancel_requested: Mapped[bool] = mapped_column(default=False)
+    attempt: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    next_retry_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    worker_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now)
+    started_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime(), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), default=utc_now, onupdate=utc_now
+    )
+
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_user_id])
+    target_owner: Mapped[User | None] = relationship(foreign_keys=[target_owner_user_id])
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'completed', 'failed', 'cancelled')",
+            name="ck_background_jobs_status",
+        ),
+        CheckConstraint(
+            "job_type IN ('legal_act_extract', 'document_audit', 'document_statements_extract')",
+            name="ck_background_jobs_type",
+        ),
+        CheckConstraint(
+            "target_type IN ('legal_act', 'document')",
+            name="ck_background_jobs_target_type",
+        ),
+        CheckConstraint(
+            "progress_current >= 0 AND progress_total >= 0",
+            name="ck_background_jobs_progress",
+        ),
+        CheckConstraint(
+            _JsonValidExpr("payload_json", nullable=False),
+            name="ck_background_jobs_payload_json",
+        ),
+        CheckConstraint(
+            _JsonValidExpr("result_json", nullable=True),
+            name="ck_background_jobs_result_json",
+        ),
+        Index("ix_background_jobs_queue", "status", "next_retry_at", "id"),
+        Index("ix_background_jobs_target", "target_type", "target_id", "created_at"),
+        Index("ix_background_jobs_user", "created_by_user_id", "created_at"),
+        Index(
+            "uq_background_jobs_active_target",
+            "job_type",
+            "target_type",
+            "target_id",
+            unique=True,
+            sqlite_where=text("status IN ('queued', 'running')"),
+            postgresql_where=text("status IN ('queued', 'running')"),
+        ),
+    )
+
+
+class ProviderRateLimit(Base):
+    """Cross-worker RPM pacing state per model provider key."""
+
+    __tablename__ = "provider_rate_limits"
+
+    provider_key: Mapped[str] = mapped_column(String(150), primary_key=True)
+    next_available_at: Mapped[datetime] = mapped_column(UtcDateTime(), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UtcDateTime(), default=utc_now, onupdate=utc_now
+    )

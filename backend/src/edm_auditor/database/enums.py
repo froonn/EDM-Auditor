@@ -27,3 +27,22 @@ class AuditSeverity(StrEnum):
     MEDIUM = "medium"
     HIGH = "high"
     CRITICAL = "critical"
+
+
+class JobStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class JobType(StrEnum):
+    LEGAL_ACT_EXTRACT = "legal_act_extract"
+    DOCUMENT_AUDIT = "document_audit"
+    DOCUMENT_STATEMENTS_EXTRACT = "document_statements_extract"
+
+
+class JobTargetType(StrEnum):
+    LEGAL_ACT = "legal_act"
+    DOCUMENT = "document"

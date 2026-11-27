@@ -56,6 +56,8 @@ def test_schema_contains_all_tables(session_factory) -> None:
         "rule_extraction_results",
         "rag_index_metadata",
         "rag_vectors",
+        "background_jobs",
+        "provider_rate_limits",
     }
 
 

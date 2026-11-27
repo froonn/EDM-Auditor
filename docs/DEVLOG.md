@@ -76,6 +76,13 @@
 
 ## Журнал
 
+### 2026-11-27: ядро очереди фоновых задач и миграция `0015_background_jobs`
+
+- Добавлены таблицы `background_jobs` (с частичным уникальным индексом активных задач по цели и
+  снимком `target_owner_user_id` для RBAC-изоляции) и `provider_rate_limits`, миграция Alembic
+  `0015_background_jobs` и пакет `edm_auditor.jobs` (`JobRepository` с `FOR UPDATE SKIP LOCKED`,
+  `JobContext`, `JobWorker` с `heartbeat` и восстановлением зависших задач, `ProviderRateLimiter`).
+
 ### 2026-11-27: план реализации фоновых задач и прогресс-бара (`feature/background-jobs`)
 
 - Создана ветка `feature/background-jobs` и добавлен поэтапный план

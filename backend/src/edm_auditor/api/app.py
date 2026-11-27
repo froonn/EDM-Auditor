@@ -2370,6 +2370,8 @@ def _require_current_schema(engine) -> None:
         or not inspector.has_table("user_sessions")
         or not inspector.has_table("audit_resolutions")
         or not inspector.has_table("auth_audit_log")
+        or not inspector.has_table("background_jobs")
+        or not inspector.has_table("provider_rate_limits")
     ):
         raise RuntimeError(
             "The database schema is outdated. Back it up and run "
