@@ -81,8 +81,10 @@
 - Создана ветка `feature/background-jobs` и добавлен поэтапный план
   [`feature-background-jobs.md`](feature-background-jobs.md): PostgreSQL-очередь задач
   (`FOR UPDATE SKIP LOCKED`), отдельный сервис `worker` в Docker и `embedded`-режим локально,
-  прогресс в реальном времени через SSE + fallback на polling, кооперативная отмена,
-  инкрементальное сохранение правил больших НПА, управляемый rate limiter и ретраи при `429`/`503`.
+  прогресс в реальном времени через SSE + fallback на polling, кооперативная отмена (свои задачи —
+  автору запуска, любые — `admin`/`super-admin`), доступность `/jobs` для `employee` по своим
+  документам, инкрементальное сохранение правил больших НПА, управляемый rate limiter и ретраи
+  при `429`/`503`.
 
 ### 2026-11-25: архивирование плана `feature-postgresql-migration.md` и обновление `backend/poetry.lock`
 

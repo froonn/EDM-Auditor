@@ -73,7 +73,7 @@
 | Отмена задачи                | Кооперативная отмена (`cancel_requested = true`) с проверкой между шагами/чанками и прерываемым сном (шаг 0.5 с)              | Задача останавливается за < 1 с даже во время ожидания backoff `429`; для НПА сохраняются уже извлечённые правила и статус `partial`          |
 | Инкрементальность для НПА    | Промежуточная публикация правил (чекпоинт по чанкам/пакетам) + обновление `chunks_processed` после каждого чанка              | Даже при отмене/сбое на 40-м фрагменте из 150 первые 40 фрагментов сохранены; «Продолжить незавершённые» добирает оставшиеся                  |
 | Rate limiter и ретраи        | Общий `ProviderRateLimiter` (RPM-слоты в БД для PG / в памяти для SQLite) + уважение `Retry-After` + backoff с джиттером      | Управляемое соблюдение квот провайдера (например, 14 RPM для Gemini Free) без каскадных `429` и с отображением таймера ожидания в прогрессе   |
-| Права доступа (RBAC / IDOR)  | Проверка прав и владения объектом на `GET /api/jobs`, `GET /api/jobs/{id}`, `events`, `cancel`, `retry`                       | `employee` видит задачи только по своим документам и не может отменять чужие/НПА; `auditor` видит и запускает аудит; `lawyer` — ещё и НПА     |
+| Права доступа (RBAC / IDOR)  | Проверка прав и владения на `GET /api/jobs`, `GET /api/jobs/{id}`, `events`, `cancel`, `retry`; вычисляемые `can_cancel`/`can_retry` | `employee` видит `/jobs` (только свои документы, без отмены/повтора); `auditor`/`lawyer` отменяют только свои задачи; любые задачи могут отменять только `admin` (`users.manage`) и `super-admin` |
 
 ---
 
@@ -89,7 +89,8 @@
 | `target_type`         | `String(30)` NOT NULL               | `legal_act`, `document`                                                               |
 | `target_id`           | `Integer` NOT NULL                  | ID целевого НПА или документа                                                         |
 | `target_title`        | `String(500)` NOT NULL              | Снимок названия (читаемость списка задач даже после удаления объекта)                 |
-| `created_by_user_id`  | `ForeignKey(users.id, SET NULL)`    | Инициатор задачи (для RBAC и аудита)                                                  |
+| `target_owner_user_id`| `ForeignKey(users.id, SET NULL)`    | Снимок владельца документа (для сохранения изоляции `employee` даже после удаления)   |
+| `created_by_user_id`  | `ForeignKey(users.id, SET NULL)`    | Инициатор задачи (для RBAC отмены и отображения автора в `/jobs`)                     |
 | `payload_json`        | `JsonText` (`JSONB` / `TEXT`)       | Параметры запуска (`only_failed`, `chunk_id`, `selection`, `force`, `resume`)         |
 | `result_json`         | `JsonText` nullable                 | Итог (`report_id`, `total_findings`, `rules_accepted`, `rules_rejected`, `status`)    |
 | `progress_current`    | `Integer` default `0`               | Выполнено шагов/фрагментов                                                            |
@@ -213,10 +214,18 @@
   - `GET /api/jobs/{job_id}/events` (SSE `StreamingResponse` с `Content-Type: text/event-stream`,
     `Cache-Control: no-cache`, `X-Accel-Buffering: no`, отправляет `job` при изменении
     `updated_at`/`status` и keep-alive комментарий раз в 15 с, закрывается на терминальном статусе);
-  - `POST /api/jobs/{job_id}/cancel` (проверка права на изменение цели: `AUDIT_RUN` для документа,
-    `LEGAL_ACTS_EDIT` для НПА);
+  - `POST /api/jobs/{job_id}/cancel` — кооперативная отмена:
+    - требует права на операцию (`audit.run` + доступ к документу для задач документа, `legal_acts.edit`
+      для задач НПА);
+    - обычный пользователь (`auditor`, `lawyer` и др.) может отменить **только свою** задачу
+      (`created_by_user_id == auth.user.id`); при попытке отменить чужую — `403 forbidden`;
+    - отменять **любые** доступные задачи (включая чужие) могут только администраторы
+      (`Permission.USERS_MANAGE` или `is_super_admin`, т.е. `admin` и `super-admin`).
   - `POST /api/jobs/{job_id}/retry` (создаёт новую задачу с теми же параметрами или `only_failed=true`
-    для `legal_act_extract`).
+    для `legal_act_extract`; требует права на запуск операции: `audit.run` + доступ к документу для
+    документа, `legal_acts.edit` для НПА).
+  - В `JobResponse` возвращаются `created_by_username`, `can_cancel` и `can_retry`, чтобы интерфейс
+    отображал кнопки действий строго в соответствии с серверными правами.
 - Добавить поддержку `?background=true` в существующие эндпоинты:
   - `POST /api/legal-acts/upload?background=true` → парсит TXT, сохраняет `LegalAct` (`processing_status="queued"`),
     ставит задачу `legal_act_extract`, возвращает `202 Accepted` с `LegalActEnqueueResponse`
@@ -277,11 +286,12 @@
     прогресса для документов в `processing` и автообновление списка по завершении.
 - Глобальный трекер и страница `/jobs`:
   - Добавить пункт меню и маршрут `/jobs` («Задачи») в [`routes.tsx`](../frontend/src/app/routes.tsx)
-    и компактный индикатор активных задач (бейдж со спиннером и счётчиком) в
-    [`AppLayout.tsx`](../frontend/src/app/AppLayout.tsx).
+    (доступен всем пользователям с `reports.read`, включая `employee`: сотрудники видят в нём только
+    задачи по своим документам в режиме чтения) и компактный индикатор активных задач (бейдж со
+    спиннером и счётчиком) в [`AppLayout.tsx`](../frontend/src/app/AppLayout.tsx).
   - Реализовать `frontend/src/features/jobs/JobsPage.tsx`: список всех доступных пользователю задач,
-    фильтры по статусу и типу, прогресс-бары, ссылки на НПА/документ/отчёт, действия «Отменить» и
-    «Повторить».
+    фильтры по статусу и типу, автор запуска, прогресс-бары, ссылки на НПА/документ/отчёт, действия
+    «Отменить» (по `can_cancel`) и «Повторить» (по `can_retry`).
   - Добавить все строки интерфейса в [`frontend/src/i18n/ru.ts`](../frontend/src/i18n/ru.ts) и статус
     `queued`/`cancelled` в [`badges.tsx`](../frontend/src/components/badges.tsx).
 - Написать/обновить тесты Vitest (`jobs.test.tsx`, `legalActs.test.tsx`, `auditPage.test.tsx`,
