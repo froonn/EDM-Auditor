@@ -76,7 +76,7 @@
 
 ## 3. Фронтенд
 
-Все ветки готовы, план перенесён в архив: [`feature-frontend.md`](archive/feature-frontend.md).
+Все ветки готовы, план перенесён в архив: [`09-feature-frontend.md`](archive/09-feature-frontend.md).
 
 - [x] `feature/frontend-foundation`: проект, клиент API, макет, подготовка к авторизации и ролям.
 - [x] `feature/frontend-audit-view`: загрузка документа, настройка аудита, экран с подсветкой нарушений.

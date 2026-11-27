@@ -2,7 +2,7 @@
 
 A React interface for the EDM-Auditor API. The screens are described in the root
 [`README.md`](../README.md); the decisions made while building them are kept in the archived plan
-[`docs/archive/feature-frontend.md`](../docs/archive/feature-frontend.md).
+[`docs/archive/09-feature-frontend.md`](../docs/archive/09-feature-frontend.md).
 
 ## Setup
 

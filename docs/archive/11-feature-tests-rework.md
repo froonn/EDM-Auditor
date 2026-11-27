@@ -5,7 +5,7 @@
 
 ## 1. Зачем
 
-После переработки аудита (этапы 0–6 в [`feature-rules-audit-rework.md`](feature-rules-audit-rework.md))
+После переработки аудита (этапы 0–6 в [`10-feature-rules-audit-rework.md`](10-feature-rules-audit-rework.md))
 тесты отстают от реализации:
 
 - [`conftest.py`](../backend/tests/conftest.py) для всех тестов включает прежний режим сравнения по

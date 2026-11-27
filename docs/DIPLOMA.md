@@ -9,7 +9,7 @@
 ### Авторизация и роли (FR-6.3)
 
 Реализована гибкая групповая модель доступа по принципу групп Linux (подробный план и спецификация — в
-[`archive/feature-auth-rbac.md`](archive/feature-auth-rbac.md)):
+[`archive/12-feature-auth-rbac.md`](archive/12-feature-auth-rbac.md)):
 
 - все права задаются только через группы (`groups`, `group_permissions`, `user_groups`); у каждого
   пользователя автоматически создаётся личная группа (`kind='personal'`), а итоговые права вычисляются как
@@ -105,7 +105,7 @@
 Переключение языка интерфейса и цветовой темы, например, тёмной.
 
 **Уже есть:** интерфейс курсового берёт тексты из словаря, а цвета из переменных CSS, см. раздел 4а в
-[`feature-frontend.md`](archive/feature-frontend.md).
+[`09-feature-frontend.md`](archive/09-feature-frontend.md).
 
 **Нужно сделать:**
 
@@ -340,7 +340,7 @@ FR-4.4 требует экспорт в PDF или HTML либо размече�
 ### Переход на PostgreSQL + pgvector
 
 Основная БД и векторный индекс RAG переведены на единую СУБД **PostgreSQL 17** с расширением
-**`pgvector`** (подробный план — в [`archive/feature-postgresql-migration.md`](archive/feature-postgresql-migration.md));
+**`pgvector`** (подробный план — в [`archive/13-feature-postgresql-migration.md`](archive/13-feature-postgresql-migration.md));
 SQLite сохранён для быстрых изолированных юнит-тестов.
 
 **Выполнено:**

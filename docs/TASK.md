@@ -274,7 +274,7 @@ flowchart TD
 
 ### Этап 5: React Frontend
 
-Подробный план описан в [`feature-frontend.md`](archive/feature-frontend.md).
+Подробный план описан в [`09-feature-frontend.md`](archive/09-feature-frontend.md).
 
 - [x] Инициализация SPA (Vite + TS + Tailwind CSS).
 - [x] Страница загрузки документов с индикатором процесса.

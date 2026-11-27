@@ -76,6 +76,12 @@
 
 ## Журнал
 
+### 2026-11-27: хронологическая нумерация архивных планов в `docs/archive/`
+
+- Все 13 архивных планов в `docs/archive/` переименованы с двухзначным хронологическим префиксом
+  (`01-feature-document-parser.md` … `13-feature-postgresql-migration.md`); обновлены все ссылки в
+  `docs/`, `backend/evaluation/README.md` и `frontend/README.md`.
+
 ### 2026-11-27: фронтенд фоновых задач, прогресс-бар и экран `/jobs`
 
 - Добавлен хук `useJobStream` (SSE `/api/jobs/{id}/events` с автоматическим fallback на polling и
@@ -137,9 +143,9 @@
   документам, инкрементальное сохранение правил больших НПА, управляемый rate limiter и ретраи
   при `429`/`503`.
 
-### 2026-11-25: архивирование плана `feature-postgresql-migration.md` и обновление `backend/poetry.lock`
+### 2026-11-25: архивирование плана `13-feature-postgresql-migration.md` и обновление `backend/poetry.lock`
 
-- Завершённый план [`archive/feature-postgresql-migration.md`](archive/feature-postgresql-migration.md)
+- Завершённый план [`archive/13-feature-postgresql-migration.md`](archive/13-feature-postgresql-migration.md)
   перенесён в `docs/archive/`, обновлены ссылки в [`DIPLOMA.md`](DIPLOMA.md) и
   [`DEVLOG.md`](DEVLOG.md), зафиксирован обновлённый `backend/poetry.lock`.
 
@@ -156,7 +162,7 @@
   `TIMESTAMPTZ`, `768`/`3072` HNSW, SQL-фильтрация, сквозной API, `DbLoginRateLimiter` и
   `migrate_sqlite_to_pg`).
 - Обновлены [`docker.md`](docker.md), [`backend/README.md`](../backend/README.md),
-  [`DIPLOMA.md`](DIPLOMA.md), [`archive/feature-postgresql-migration.md`](archive/feature-postgresql-migration.md) и
+  [`DIPLOMA.md`](DIPLOMA.md), [`archive/13-feature-postgresql-migration.md`](archive/13-feature-postgresql-migration.md) и
   раздел «Текущее состояние» в [`DEVLOG.md`](DEVLOG.md).
 
 ### 2026-11-25: этап 5 перехода на PostgreSQL — CLI переноса данных SQLite → PostgreSQL (`feature/postgresql-migration`)
@@ -204,14 +210,14 @@
 
 - Создана ветка `feature/postgresql-migration` (после влития и пуша `feature/auth-rbac` в `master`)
   и подготовлен поэтапный план реализации в
-  [`archive/feature-postgresql-migration.md`](archive/feature-postgresql-migration.md): аудит SQLite-зависимостей
+  [`archive/13-feature-postgresql-migration.md`](archive/13-feature-postgresql-migration.md): аудит SQLite-зависимостей
   (`json_valid`, naive `DateTime`, миграции `0001`–`0013`, `alembic.ini`), перенос RAG в `pgvector`
   с поддержкой `halfvec` HNSW для 3072-мерных эмбеддингов Gemini, готовность к `--workers > 1`,
   CLI-миграция данных SQLite → PostgreSQL и обновление Docker Compose.
 
-### 2026-11-25: архивирование плана `feature-auth-rbac.md`, `.gitignore` и `backend/poetry.lock`
+### 2026-11-25: архивирование плана `12-feature-auth-rbac.md`, `.gitignore` и `backend/poetry.lock`
 
-- Завершённый план [`archive/feature-auth-rbac.md`](archive/feature-auth-rbac.md) перенесён в
+- Завершённый план [`archive/12-feature-auth-rbac.md`](archive/12-feature-auth-rbac.md) перенесён в
   `docs/archive/`, обновлены ссылки в [`DIPLOMA.md`](DIPLOMA.md) и [`DEVLOG.md`](DEVLOG.md).
 - В `.gitignore` добавлен каталог `test/`, в репозиторий добавлен `backend/poetry.lock`.
 
@@ -273,7 +279,7 @@
   `X-Frame-Options`, `Referrer-Policy`), явный проброс `Set-Cookie` и сохранение `$http_host` в
   `Host`/`X-Forwarded-Host` для корректной CSRF-проверки `Origin` в Docker Compose.
 - Закрыт раздел FR-6.3 в [`DIPLOMA.md`](DIPLOMA.md), актуализированы [`DEVLOG.md`](DEVLOG.md),
-  [`archive/feature-auth-rbac.md`](archive/feature-auth-rbac.md), [`docs/docker.md`](docker.md),
+  [`archive/12-feature-auth-rbac.md`](archive/12-feature-auth-rbac.md), [`docs/docker.md`](docker.md),
   [`backend/README.md`](../backend/README.md) и [`frontend/README.md`](../frontend/README.md).
 
 ### 2026-11-24: этап 5 авторизации — админ-панель пользователей и групп, журнал безопасности, read-only режим и резолюции (`feature/auth-rbac`)
@@ -338,7 +344,7 @@
 ### 2026-11-24: план разработки авторизации и групповой модели доступа (`feature/auth-rbac`)
 
 - Создана ветка `feature/auth-rbac` и подготовлен поэтапный план реализации FR-6.3 в
-  [`archive/feature-auth-rbac.md`](archive/feature-auth-rbac.md): HttpOnly cookie-сессии в БД (`user_sessions`),
+  [`archive/12-feature-auth-rbac.md`](archive/12-feature-auth-rbac.md): HttpOnly cookie-сессии в БД (`user_sessions`),
   Linux-подобная групповая модель прав (`groups`, `group_permissions`, `user_groups`) с единственным
   `super-admin` и передачей его прав, автоматическими персональными группами пользователей, 4 стартовыми
   редактируемыми кастомными группами (`employee` без запуска аудита, `auditor`, `lawyer`, `admin`),
@@ -367,8 +373,8 @@
 
 ### 2026-11-18: перенос завершённых планов `feature-*` в архив
 
-- Завершённые планы [`feature-rules-audit-rework.md`](archive/feature-rules-audit-rework.md) и
-  [`feature-tests-rework.md`](archive/feature-tests-rework.md) перенесены в `docs/archive/`, ссылка в
+- Завершённые планы [`10-feature-rules-audit-rework.md`](archive/10-feature-rules-audit-rework.md) и
+  [`11-feature-tests-rework.md`](archive/11-feature-tests-rework.md) перенесены в `docs/archive/`, ссылка в
   [`backend/evaluation/README.md`](../backend/evaluation/README.md) обновлена.
 
 ### 2026-11-18: документирование всех переменных окружения в `backend/.env.example`
@@ -429,12 +435,12 @@
 - Тесты прогнаны с `EDM_AUDIT_MATCHING=on`: из 31 файла упали три (`test_api.py` 18 из 93,
   `test_multi_legal_act_regression.py` 9 из 9, `test_evaluation.py` 1 из 8), все из-за того, что фейковая
   модель не отвечает на запрос сопоставления. Зависаний нет. Подробности в
-  [`feature-tests-rework.md`](feature-tests-rework.md).
+  [`11-feature-tests-rework.md`](archive/11-feature-tests-rework.md).
 
 ### 2026-11-18: ветка `feature/tests-rework` и план переработки тестов
 
 - Создана ветка `feature/tests-rework` от `feature/rules-audit-rework`; план в
-  [`feature-tests-rework.md`](feature-tests-rework.md): перевести тесты на новый режим аудита, отказаться от
+  [`11-feature-tests-rework.md`](archive/11-feature-tests-rework.md): перевести тесты на новый режим аудита, отказаться от
   `backend/examples/` и затем удалить прежний режим сравнения по сущностям.
 - Код пока не менялся.
 
@@ -455,7 +461,7 @@
   полнота `0.833`. Расширять виды структуры сейчас не требуется.
 - Обновлена документация в [`backend/README.md`](../backend/README.md),
   [`model-configuration.md`](model-configuration.md), [`DEBUG.md`](DEBUG.md), [`TODO.md`](TODO.md) и
-  [`DIPLOMA.md`](DIPLOMA.md), а также план [`feature-rules-audit-rework.md`](feature-rules-audit-rework.md).
+  [`DIPLOMA.md`](DIPLOMA.md), а также план [`10-feature-rules-audit-rework.md`](archive/10-feature-rules-audit-rework.md).
 - Повторный прогон `pytest` (`375 passed`), `vitest` (`118 passed`) и `vite build` прошёл без ошибок.
 
 ### 2026-11-18: завершён этап 5 — интерфейс под новое сопоставление и правила
@@ -538,7 +544,7 @@ RAG переведён на `structure-v1`, поэтому API, индекс и 
 
 ### 2026-11-13: набор для оценки качества и базовый замер
 
-- Этап 0 плана [`feature-rules-audit-rework.md`](feature-rules-audit-rework.md): в
+- Этап 0 плана [`10-feature-rules-audit-rework.md`](archive/10-feature-rules-audit-rework.md): в
   `backend/evaluation/corpus/` 4 синтетических НПА и 11 документов с разметкой норм и нарушений, команда
   `python -m edm_auditor.evaluation` проверяет разметку, прогоняет набор через API во временной базе с
   настоящими моделями и считает метрики. Описание в
@@ -551,18 +557,18 @@ RAG переведён на `structure-v1`, поэтому API, индекс и 
 - Профили `llm` и `extractor` пресета `google-ai-studio` переведены с `gemini-3.1-flash-lite` на
   `gemini-3.5-flash-lite` с теми же лимитами бесплатного тарифа: 15 запросов в минуту, 500 в день. На новой
   модели извлечение правил из акта о дистанционной работе из набора оценки падает с `quote_not_found`,
-  см. базовый замер в [`feature-rules-audit-rework.md`](feature-rules-audit-rework.md).
+  см. базовый замер в [`10-feature-rules-audit-rework.md`](archive/10-feature-rules-audit-rework.md).
 
 ### 2026-11-13: старые типы проверок удаляются в плане переработки
 
-- По [`feature-rules-audit-rework.md`](feature-rules-audit-rework.md) старые типы проверок не сохраняются:
+- По [`10-feature-rules-audit-rework.md`](archive/10-feature-rules-audit-rework.md) старые типы проверок не сохраняются:
   они удаляются вместе с извлечением сущностей и `requires_confirmation`. Отчёты, нарушения и правила
   удаляются миграцией, НПА и документы остаются и обрабатываются заново. Замер текущей версии нужно
   сделать до этого.
 
 ### 2026-11-13: разбиение НПА в плане переработки
 
-- Этап 1 [`feature-rules-audit-rework.md`](feature-rules-audit-rework.md) расписан подробно: склейка
+- Этап 1 [`10-feature-rules-audit-rework.md`](archive/10-feature-rules-audit-rework.md) расписан подробно: склейка
   строк в абзацы, дерево статей и пунктов, упаковка целыми единицами, блок контекста вместо перекрытия и
   место нормы, вычисленное кодом. Исправлено описание текущего разбиения: оно идёт по строкам, а не по
   символам.
@@ -575,7 +581,7 @@ RAG переведён на `structure-v1`, поэтому API, индекс и 
 
 ### 2026-11-13: план переработки извлечения правил и аудита
 
-- В ветке `feat/rules-audit-rework` начат план [`feature-rules-audit-rework.md`](feature-rules-audit-rework.md):
+- В ветке `feat/rules-audit-rework` начат план [`10-feature-rules-audit-rework.md`](archive/10-feature-rules-audit-rework.md):
   у правила есть предмет и ограничение текстом, а для числовых норм ещё и структура. Модель находит в
   документе факт; со структурой его сравнивает код, без неё ограничение оценивает модель с пометкой
   «оценка модели». План закрывает частоту выплат, день месяца, частичную публикацию правил и повторную
@@ -606,7 +612,7 @@ RAG переведён на `structure-v1`, поэтому API, индекс и 
 
 - Добавлен корневой [`README.md`](../README.md): назначение, возможности, запуск в Docker и без него, места для
   скриншотов в `docs/screenshots/`.
-- План интерфейса перенесён в [`archive/feature-frontend.md`](archive/feature-frontend.md): все его ветки
+- План интерфейса перенесён в [`archive/09-feature-frontend.md`](archive/09-feature-frontend.md): все его ветки
   готовы. Ссылки на него обновлены. Туда же на диске перенесён `remove-copilot-from-history.md`; он
   по-прежнему не входит в Git, путь в `.gitignore` обновлён.
 - `TASK.md`: стек интерфейса и развёртывание через Docker Compose. `DIPLOMA.md`: подсветка цитат правил в
@@ -711,7 +717,7 @@ RAG переведён на `structure-v1`, поэтому API, индекс и 
 
 ### 2026-11-05: план интерфейса и требования к диплому
 
-- Добавлен [`feature-frontend.md`](archive/feature-frontend.md): экраны, ветки, подготовка к авторизации и ролям.
+- Добавлен [`09-feature-frontend.md`](archive/09-feature-frontend.md): экраны, ветки, подготовка к авторизации и ролям.
 - Добавлен [`DIPLOMA.md`](DIPLOMA.md). В диплом перенесены также FR-6.1 и FR-6.2, `TASK.md` и `TODO.md` обновлены.
 - Карточка замечания (FR-4.3) показывает только рекомендацию модели, документ пользователь исправляет сам.
   Готовый фрагмент для вставки перенесён в дипломный проект.
@@ -832,7 +838,7 @@ RAG переведён на `structure-v1`, поэтому API, индекс и 
 
 - Добавлены каталог типов, классификатор, области применимости правил, resolver, предпросмотр и
   настройка аудита в интерфейсе; конфигурация выбора сохраняется в отчёте. См.
-  [`archive/feature-audit-configuration-stage-2.md`](archive/feature-audit-configuration-stage-2.md).
+  [`archive/08-feature-audit-configuration-stage-2.md`](archive/08-feature-audit-configuration-stage-2.md).
 - Поле правила `document_type` заменено на `applicability_scope` и связь `document_types`. Старые
   базы обновляются миграцией, см. [`DEBUG.md`](DEBUG.md).
 - Исправлена цепочка миграций, падавшая на пустой базе; API-тесты больше не трогают настоящую базу.
