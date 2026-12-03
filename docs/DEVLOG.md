@@ -85,6 +85,10 @@
 
 ## Журнал
 
+### 2026-12-03: форматирование `docs/DATABASE.md`
+
+- Выровнены Markdown-таблицы, переносы строк и ER-диаграммы Mermaid в [`DATABASE.md`](DATABASE.md).
+
 ### 2026-12-03: GitHub Actions CI (`.github/workflows/ci.yml`)
 
 - Добавлен workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) с тремя параллельными
