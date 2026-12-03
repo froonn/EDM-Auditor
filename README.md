@@ -1,126 +1,122 @@
 # EDM-Auditor
 
-Система автоматизированного аудита электронных документов на соответствие нормативно-правовым актам Республики
-Беларусь. Курсовой проект БГУИР.
+[![CI](https://github.com/froonn/EDM-Auditor/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/froonn/EDM-Auditor/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Пользователь загружает НПА, языковая модель извлекает из него проверяемые правила, а система проверяет по ним
-документы: трудовые договоры, приказы, соглашения. Нарушения подсвечиваются в тексте документа, у каждого есть
-норма, пояснение модели и рекомендация по исправлению.
+**English** | [Русская версия](README.ru.md)
 
-![Экран аудита](docs/screenshots/audit.png)
+Automated compliance auditing platform for electronic documents against regulatory legal acts of the Republic of Belarus.
 
-*Экран аудита: слева текст документа с подсветкой нарушений, справа карточка выбранного нарушения с нормой,
-пояснением модели и рекомендацией.*
+Users upload legal acts, an LLM extracts verifiable compliance rules with exact statutory citations, and the system audits uploaded documents (employment contracts, orders, agreements) against those rules. Violations are highlighted directly in the document text with the governing norm, model explanation, remediation advice, and auditor resolution workflow.
 
-> Результат аудита — автоматическая техническая проверка. Она не заменяет проверку юристом.
+![Audit workspace](docs/screenshots/audit.png)
 
-## Возможности
+*Audit workspace: highlighted document text on the left, selected violation card with statutory citation, model explanation, and remediation guidance on the right.*
 
-- **Загрузка документов** TXT, DOCX и PDF с текстовым слоем перетаскиванием файла. Модель определяет тип
-  документа, неуверенный ответ подтверждает человек.
-- **База НПА.** Из загруженного акта модель извлекает правила с точной цитатой нормы, предметом,
-  текстом ограничения, необязательным условием и структурой (значение, частота, день месяца),
-  критичностью и типами документов. Удачные фрагменты публикуются сразу, сбойные можно переобработать
-  отдельно, а нормы, которые нельзя проверить, показываются на странице акта. Акт и его правила можно
-  изменять.
-- **Аудит.** Модель один раз разбирает документ на положения и сопоставляет их с правилами. Правила со
-  структурой сравниваются кодом (значения, частота выплат, срок «не позднее N числа»), текстовые оценивает
-  модель, а отсутствующие обязательные условия помечаются «не указано». Модель объясняет каждое нарушение,
-  а ошибочную привязку положения к правилу можно исправить вручную. Набор правил выбирается автоматически
-  по типу документа или вручную, перед запуском его можно посмотреть.
-- **Экран аудита.** Слева текст документа с цветной подсветкой нарушений, справа их список с фильтром по
-  критичности. Клик по фрагменту открывает карточку, клик по карточке прокручивает текст. Можно посмотреть и
-  правила, которые документ выполнил.
-- **Отчёт в HTML.** Один файл со сводкой, текстом документа и карточками нарушений. Открывается без сети,
-  печатается и сохраняется браузером в PDF.
-- **Справочники.** Правила включаются и выключаются, создаются вручную; каталог типов документов пополняется по
-  предложениям модели.
+> Audit results are an automated technical check and do not replace formal legal review.
 
-## Как это работает
+## Key Features
+
+- **Document Ingestion & Classification** — Drag-and-drop upload for TXT, DOCX, and text-layer PDF files. An LLM classifies each document type, while low-confidence classifications are routed for human confirmation.
+- **Legal Act Rule Extraction** — Extracts structured rules from uploaded legal acts with verbatim statutory quotes, subject, constraint text, optional condition, structured parameters (`value`, `frequency`, `day_of_month`), severity, and applicable document types. Successful chunks are published incrementally; failed chunks can be retried without losing manual edits.
+- **Hybrid Audit Engine & RAG (`pgvector`)** — Parses document statements once (`document_statements`), matches rules via cosine similarity (`pgvector` HNSW index), evaluates structured constraints deterministically in code, uses the LLM for textual constraints, flags missing mandatory clauses, and supports auditor resolutions and manual binding overrides.
+- **Authentication & Group-Based RBAC** — Server-side HttpOnly cookie sessions (`user_sessions`), Argon2id password hashing, Linux-style group permissions (`super-admin`, `admin`, `auditor`, `lawyer`, `employee`, plus personal groups), permission ceilings, IDOR isolation (`404`), and a security audit log (`auth_audit_log`).
+- **Background Job Queue & Live Progress** — Persistent PostgreSQL job queue (`SELECT ... FOR UPDATE SKIP LOCKED`), lease heartbeats with stale-job recovery, dedicated Docker `worker` container (or embedded local thread), live SSE progress streaming (`/api/jobs/{id}/events`) with cooperative cancellation, and cross-process LLM provider RPM rate limiting with `429`/`503` retries.
+- **Standalone HTML Reports** — Single-file offline report containing the audit summary, highlighted document text, and violation cards, ready for printing or saving as PDF from the browser.
+
+## Tech Stack
+
+| Layer | Technologies |
+|---|---|
+| Backend | Python 3.13, FastAPI, SQLAlchemy 2, Alembic, Pydantic v2, Argon2id |
+| Database & Vector Search | PostgreSQL 17, `pgvector` (HNSW), SQLite (isolated unit tests) |
+| LLM & Embeddings | Google Gemini (`google-ai-studio`), OpenRouter, LM Studio (OpenAI-compatible) |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS, TanStack Query, Vitest |
+| Infrastructure & CI | Docker Compose (`postgres`, `backend`, `worker`, `frontend`/Nginx), GitHub Actions |
+
+## How It Works
 
 ```mermaid
 flowchart LR
-    A["НПА (TXT)"] -->|модель извлекает правила| R[("Правила")]
-    D["Документ (TXT, DOCX, PDF)"] -->|модель определяет тип| S["Выбор правил"]
+    A["Legal Act (TXT)"] -->|LLM extracts rules| R[("Rules + pgvector")]
+    D["Document (TXT, DOCX, PDF)"] -->|LLM classifies & extracts statements| S["Rule Selection"]
     R --> S
-    S --> C["Проверка кодом"]
-    C -->|кандидаты| M["Модель подтверждает и объясняет"]
-    M --> P["Отчёт: подсветка, нормы, рекомендации"]
+    S --> C["Deterministic Checks & RAG Matching"]
+    C -->|candidates| M["LLM Evaluation & Explanation"]
+    M --> P["Audit Report: Highlights, Norms, Resolutions"]
 ```
 
-Модели задаются пресетом. Основной пресет использует Google Gemini (`gemini-3.5-flash-lite` и эмбеддинги
-`gemini-embedding-2`), подходит бесплатный ключ Google AI Studio. Есть пресеты для LM Studio и OpenRouter, см.
-[`docs/model-configuration.md`](docs/model-configuration.md).
+Model providers are configured through presets. The default preset uses Google Gemini (`gemini-3.5-flash-lite` and `gemini-embedding-2` embeddings), which works with a free Google AI Studio key. Presets for LM Studio and OpenRouter are also included — see [`docs/model-configuration.md`](docs/model-configuration.md) (RU).
 
-## Экраны
+## Screenshots
 
-![Документы](docs/screenshots/documents.png)
+<details>
+<summary>View all UI and HTML report screenshots</summary>
 
-*Документы: загрузка перетаскиванием и список с итогом последнего аудита по критичности.*
+![Documents list](docs/screenshots/documents.png)
 
-![Настройка аудита](docs/screenshots/audit-config.png)
+*Documents: drag-and-drop upload and document list with latest audit summary by severity.*
 
-*Настройка аудита: подтверждение типа документа, режим выбора правил и предпросмотр набора правил.*
+![Audit configuration](docs/screenshots/audit-config.png)
 
-![НПА](docs/screenshots/legal-act.png)
+*Audit configuration: document type confirmation, rule selection mode, and rule preview.*
 
-*Страница НПА: текст акта и правила, которые модель из него извлекла.*
+![Legal act page](docs/screenshots/legal-act.png)
 
-![Правила](docs/screenshots/rules.png)
+*Legal act page: full act text alongside rules extracted by the LLM.*
 
-*Правила: фильтры, критичность и включение правил.*
+![Rules catalog](docs/screenshots/rules.png)
 
-![Правило](docs/screenshots/rule-edit.png)
+*Rules catalog: filtering, severity levels, and toggling active rules.*
 
-*Правило: параметры проверки, цитата нормы и применимость к типам документов.*
+![Rule editor](docs/screenshots/rule-edit.png)
 
-![Отчёт в HTML: сводка и текст](docs/screenshots/report-html-summary.png)
+*Rule editor: check parameters, verbatim statutory quote, and document-type applicability.*
 
-*Отчёт в HTML: сводка по аудиту и текст документа с пронумерованной подсветкой.*
+![HTML report summary](docs/screenshots/report-html-summary.png)
 
-![Отчёт в HTML: нарушения](docs/screenshots/report-html-findings.png)
+*Standalone HTML report: audit summary and document text with numbered highlights.*
 
-*Отчёт в HTML: карточки нарушений и правила без нарушений.*
+![HTML report findings](docs/screenshots/report-html-findings.png)
 
-## Запуск
+*Standalone HTML report: violation cards and passed rules.*
 
-Нужны Docker с Docker Compose v2 и доступ к языковой модели. Провайдер выбирается пресетом в `backend/.env`:
+</details>
 
-| Пресет             | Провайдер                                 | Что нужно                                       |
-|--------------------|-------------------------------------------|-------------------------------------------------|
-| `google-ai-studio` | Google Gemini, подходит бесплатный ключ   | `GEMINI_API_KEY`                                |
-| `openrouter`       | OpenRouter и локальная модель эмбеддингов | `OPENROUTER_API_KEY` и локальный сервер моделей |
-| `lm-studio`        | Локальные модели в LM Studio              | Запущенный сервер LM Studio                     |
+## Quick Start
 
-Можно подключить и другой сервер с OpenAI-совместимым API, описав свой пресет. Настройка провайдеров, моделей
-и лимитов описана в [`docs/model-configuration.md`](docs/model-configuration.md), а полный список доступных
-переменных окружения — в [`backend/.env.example`](backend/.env.example) и в
-[`backend/README.md`](backend/README.md#configuration).
+### Docker Compose (Recommended)
+
+Requires Docker with Docker Compose v2 and access to an LLM provider configured in `backend/.env`:
+
+| Preset | Provider | Requirements |
+|---|---|---|
+| `google-ai-studio` | Google Gemini (free tier supported) | `GEMINI_API_KEY` |
+| `openrouter` | OpenRouter + local embedding server | `OPENROUTER_API_KEY` and local model server |
+| `lm-studio` | Local models via LM Studio | Running LM Studio server |
+
+Custom OpenAI-compatible endpoints can also be added as presets — see [`docs/model-configuration.md`](docs/model-configuration.md) (RU), [`backend/.env.example`](backend/.env.example), and [`backend/README.md`](backend/README.md#configuration).
 
 ```bash
 cp backend/.env.example backend/.env
-# В backend/.env укажите EDM_MODEL_PRESET и ключ выбранного провайдера,
-# например EDM_MODEL_PRESET=google-ai-studio и GEMINI_API_KEY
+# Set EDM_MODEL_PRESET=google-ai-studio and GEMINI_API_KEY in backend/.env
+# Optionally set EDM_INITIAL_ADMIN_USERNAME / EMAIL / PASSWORD for initial super-admin bootstrap
 docker compose up --build -d
 ```
 
-В Docker без доработок работает только `google-ai-studio`: остальные пресеты обращаются к серверу моделей на
-`localhost`, а внутри контейнера это сам контейнер. Как это обойти, описано в
-[`docs/docker.md`](docs/docker.md#ограничения). Без Docker подходят все пресеты.
+Out of the box in Docker, only `google-ai-studio` works directly because `lm-studio` and `openrouter` point to `localhost` for local embeddings (workarounds are described in [`docs/docker.md`](docs/docker.md#ограничения) (RU)). All presets work in local development without Docker.
 
-Интерфейс откроется на <http://localhost:8088>, документация API на <http://localhost:8088/docs>. Данные
-хранятся в томе Docker и сохраняются между перезапусками. Остановка: `docker compose down`. Подробности,
-перенос базы и ограничения описаны в [`docs/docker.md`](docs/docker.md).
+The web UI is available at <http://localhost:8088> and the API docs at <http://localhost:8088/docs>. PostgreSQL data and uploaded files persist in Docker volumes across restarts. Stop the stack with `docker compose down`.
 
-### Без Docker
+### Local Development (Without Docker)
 
-Для разработки бэкенд и интерфейс запускаются отдельно: Python 3.11+ и Node.js 22.22+.
+Requires Python 3.11+ (3.13 recommended) and Node.js 22.22+:
 
 ```bash
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
 python -m pip install -e ".[test]"
-cp .env.example .env    # пресет и ключ
+cp .env.example .env    # set preset and API key
 alembic upgrade head
 uvicorn edm_auditor.api.app:create_app --factory --reload
 ```
@@ -131,58 +127,69 @@ npm install
 npm run dev             # http://localhost:5173
 ```
 
-### Первый аудит
+### Trying Your First Audit
 
-В [`backend/evaluation/corpus/`](backend/evaluation/corpus/) лежат синтетические НПА (`acts/`) и
-документы (`documents/`): с нарушениями и без них.
+Synthetic legal acts (`acts/`) and sample documents (`documents/`, both compliant and violating) are included in [`backend/evaluation/corpus/`](backend/evaluation/corpus/):
 
-1. На странице **НПА** загрузите `acts/remote_work.txt` и проверьте извлечённые правила.
-2. На странице **Документы** загрузите `documents/remote_violating.txt`.
-3. Запустите аудит: система найдёт нарушения срока уведомления, размера компенсации и отсутствие режима работы.
-4. Скачайте отчёт кнопкой **Скачать HTML**.
+1. Open **Legal Acts** and upload `acts/remote_work.txt`, then review the extracted rules.
+2. Open **Documents** and upload `documents/remote_violating.txt`.
+3. Run an audit: the system flags violations for notice period, compensation amount, and missing work schedule.
+4. Export the report via **Download HTML**.
 
-На бесплатном тарифе Gemini лимит 15 запросов в минуту: делайте паузы между загрузками и аудитами.
+> On the free Gemini tier (15 RPM), the built-in cross-process rate limiter throttles requests automatically (`requests_per_minute = 14`), so large acts process cleanly in the background.
 
-## Тесты
+## Testing & CI
 
-Тестам не нужны сеть, ключи и модели.
+The test suite requires no network access, API keys, or external models:
 
 ```bash
+# Backend unit & API tests (SQLite)
 cd backend && pytest -q
-cd frontend && npm test
+
+# Include live PostgreSQL 17 + pgvector + SKIP LOCKED integration tests
+cd backend && EDM_TEST_DATABASE_URL="postgresql+psycopg://edm:edm@127.0.0.1:5432/edm_auditor_test" pytest -q
+
+# Frontend typecheck, unit tests (Vitest), and production build
+cd frontend && npm run typecheck && npm test && npm run build
 ```
 
-## Структура
+GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs three parallel jobs on every push and pull request:
+- **`backend`** — Python 3.13, `pgvector/pgvector:pg17` service container, `alembic upgrade head`, and full `pytest` suite (SQLite + PostgreSQL 17 integration tests);
+- **`frontend`** — Node.js 22, `npm ci`, `npm run typecheck`, `npm test`, and `npm run build`;
+- **`docker`** — `docker compose config -q` validation and Buildx image builds for `backend` and `frontend` with GHA layer caching.
 
-| Путь                                       | Содержимое                                                       |
-|--------------------------------------------|------------------------------------------------------------------|
-| [`backend/`](backend/README.md)            | API на FastAPI, разбор документов, извлечение правил, аудит, RAG |
-| [`frontend/`](frontend/README.md)          | Интерфейс на React, TypeScript, Vite и Tailwind CSS              |
-| [`docker-compose.yml`](docker-compose.yml) | Запуск системы одной командой                                    |
-| [`docs/`](docs/)                           | Требования, состояние, отладка, настройка моделей                |
+## Project Structure
 
-## Документация
+| Path | Description |
+|---|---|
+| [`backend/`](backend/README.md) | FastAPI API, document parsers, rule extraction, audit engine, RAG (`pgvector`), RBAC, background worker |
+| [`frontend/`](frontend/README.md) | React 19 + TypeScript + Vite + Tailwind CSS web application |
+| [`docker-compose.yml`](docker-compose.yml) | Full 4-service stack (`postgres`, `backend`, `worker`, `frontend`) |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | GitHub Actions CI pipeline |
+| [`docs/`](docs/) | Specifications, database schema, architecture plans, and development log |
 
-| Файл                                                         | Что внутри                                               |
-|--------------------------------------------------------------|----------------------------------------------------------|
-| [`docs/TASK.md`](docs/TASK.md)                               | Техническое задание и состояние каждого требования       |
-| [`docs/DEVLOG.md`](docs/DEVLOG.md)                           | Текущее состояние, известные проблемы и журнал изменений |
-| [`docs/TODO.md`](docs/TODO.md)                               | Оставшиеся и отложенные задачи                           |
-| [`docs/DIPLOMA.md`](docs/DIPLOMA.md)                         | Что перенесено в дипломный проект                        |
-| [`docs/DATABASE.md`](docs/DATABASE.md)                       | Схема БД (24 таблицы, ER-диаграммы, ограничения, миграции)|
-| [`docs/docker.md`](docs/docker.md)                           | Запуск через Docker Compose                              |
-| [`docs/DEBUG.md`](docs/DEBUG.md)                             | Работа с API через `curl` и отладка                      |
-| [`docs/model-configuration.md`](docs/model-configuration.md) | Модели, пресеты и лимиты                                 |
-| [`backend/README.md`](backend/README.md)                     | API: эндпоинты, ошибки, устройство бэкенда               |
-| [`frontend/README.md`](frontend/README.md)                   | Устройство интерфейса и правила для кода                 |
+## Documentation
 
-## Ограничения
+| File | Contents |
+|---|---|
+| [`README.ru.md`](README.ru.md) | Full Russian version of this README (RU) |
+| [`docs/DATABASE.md`](docs/DATABASE.md) | Database schema reference: all 24 tables, Mermaid ER diagrams, constraints, and Alembic migrations (RU) |
+| [`docs/docker.md`](docs/docker.md) | Docker Compose deployment, data migration, and limitations (RU) |
+| [`docs/model-configuration.md`](docs/model-configuration.md) | LLM/embedding profiles, presets, and rate limits (RU) |
+| [`docs/DEBUG.md`](docs/DEBUG.md) | Debugging and working with the API via `curl` (RU) |
+| [`docs/TASK.md`](docs/TASK.md) | Technical specification and requirement checklist (RU) |
+| [`docs/DEVLOG.md`](docs/DEVLOG.md) | Current state, known issues, and chronological development log (RU) |
+| [`docs/TODO.md`](docs/TODO.md) | Remaining and deferred tasks (RU) |
+| [`docs/DIPLOMA.md`](docs/DIPLOMA.md) | Roadmap of features planned for the diploma thesis (RU) |
+| [`backend/README.md`](backend/README.md) | Backend architecture, configuration, and API overview |
+| [`frontend/README.md`](frontend/README.md) | Frontend architecture and coding conventions |
 
-- Работает с небольшими НПА: большой акт вроде Трудового кодекса быстро исчерпывает лимит модели, хотя
-  сбойные фрагменты можно переобработать отдельно.
-- Текстовые требования оценивает модель, поэтому её вердикт может ошибаться: на размеченном наборе
-  точность и полнота по таким правилам составили 0.83. Список задач ведётся в
-  [`docs/TODO.md`](docs/TODO.md).
-- Входа и ролей нет: запускайте систему только на своём компьютере или в доверенной сети.
-- Семантический аудит, извлечение фактов, роли, конструктор документов, ЭЦП и выгрузка в PDF и DOCX
-  перенесены в дипломный проект, см. [`docs/DIPLOMA.md`](docs/DIPLOMA.md).
+## Known Limitations
+
+- **Large legal acts on free LLM tiers:** Very large acts (e.g., an entire Labor Code) take longer under free-tier RPM/RPD quotas, though chunked background processing and per-chunk retry mitigate transient failures.
+- **Textual rule accuracy:** Textual (non-structured) rules rely on LLM judgment; on the labeled evaluation corpus, precision and recall for textual rules reached `0.83`. Open improvements are tracked in [`docs/TODO.md`](docs/TODO.md) (RU).
+- **Diploma roadmap:** Semantic auditing, fact extraction, document builder, digital signatures (EDS), and PDF/DOCX export with comments are planned for the diploma phase — see [`docs/DIPLOMA.md`](docs/DIPLOMA.md) (RU).
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
