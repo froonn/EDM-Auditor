@@ -85,6 +85,17 @@
 
 ## Журнал
 
+### 2026-12-03: GitHub Actions CI (`.github/workflows/ci.yml`)
+
+- Добавлен workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) с тремя параллельными
+  джобами для `push` (`master`, `feature/**`), `pull_request` в `master` и ручного запуска:
+  - `backend`: Python 3.13 + кэш `pip`, сервис-контейнер `pgvector/pgvector:pg17`, `alembic upgrade head`
+    и `pytest -q` с `EDM_TEST_DATABASE_URL` (юнит-тесты SQLite и интеграционные тесты PostgreSQL 17);
+  - `frontend`: Node.js 22 + кэш `npm`, `npm ci`, `npm run typecheck`, `npm test` (`vitest run`) и
+    `npm run build`;
+  - `docker`: валидация `docker compose config -q` (на базе `backend/.env.example`) и сборка образов
+    `./backend` и `./frontend` через Docker Buildx без пуша с кэшированием слоёв в GHA.
+
 ### 2026-11-27: интеграционные тесты PostgreSQL 17 для `background_jobs` и проверка Docker-стека
 
 - В `test_postgresql_integration.py` добавлен тест `test_background_jobs_skip_locked_and_pg_rate_limiter`
