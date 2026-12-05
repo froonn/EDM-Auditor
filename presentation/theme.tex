@@ -1,0 +1,147 @@
+% Restrained, minimalist academic Beamer theme (flat colors, no gradients, no card clutter)
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{russian}
+\setotherlanguage{english}
+
+\setsansfont{Montserrat}[
+  Scale = 0.92,
+  UprightFont = * Regular,
+  BoldFont = * Bold,
+  ItalicFont = * Italic,
+  BoldItalicFont = * Bold Italic
+]
+\setmainfont{Montserrat}[
+  Scale = 0.92,
+  UprightFont = * Regular,
+  BoldFont = * Bold,
+  ItalicFont = * Italic,
+  BoldItalicFont = * Bold Italic
+]
+\setmonofont{Liberation Mono}[Scale=0.80]
+
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
+
+% --- Restrained Flat Palette ---
+\definecolor{Canvas}{HTML}{FFFFFF}
+\definecolor{Ink}{HTML}{1E293B}
+\definecolor{Body}{HTML}{334155}
+\definecolor{Muted}{HTML}{64748B}
+\definecolor{Hairline}{HTML}{E2E8F0}
+\definecolor{Border}{HTML}{CBD5E1}
+\definecolor{Tint}{HTML}{F8FAFC}
+\definecolor{Accent}{HTML}{1D4ED8}
+\definecolor{AccentSoft}{HTML}{EFF6FF}
+\definecolor{TealMuted}{HTML}{0F766E}
+\definecolor{AmberMuted}{HTML}{B45309}
+\definecolor{GreenMuted}{HTML}{15803D}
+\definecolor{RedMuted}{HTML}{B91C1C}
+
+% --- Base Beamer Setup ---
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{background canvas}{bg=Canvas}
+\setbeamercolor{normal text}{fg=Body}
+\setbeamercolor{structure}{fg=Ink}
+\setbeamercolor{itemize item}{fg=Accent}
+\setbeamercolor{itemize subitem}{fg=Muted}
+\setbeamercolor{enumerate item}{fg=Accent}
+\setbeamertemplate{itemize item}{\tikz\fill[Accent] (0,0) circle (1.6pt);}
+\setbeamertemplate{itemize subitem}{\tikz\draw[Muted, line width=0.7pt] (0,0) -- (3.5pt,0);}
+\setbeamertemplate{itemize/enumerate body begin}{\fontsize{8.1}{10.8}\selectfont}
+\setbeamertemplate{itemize/enumerate subbody begin}{\fontsize{7.6}{10}\selectfont}
+\setbeamersize{text margin left=0.75cm, text margin right=0.75cm}
+
+% --- Clean Typographic Header (no underline, no banner, no gradient) ---
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip%
+  \begin{tikzpicture}[remember picture, overlay]
+    \node[anchor=west, text=Ink, font=\fontsize{12.2}{14.5}\selectfont\bfseries]
+      at ([xshift=0.75cm, yshift=-0.48cm]current page.north west) {\insertframetitle};
+  \end{tikzpicture}%
+  \vbox to 0.90cm{}%
+}
+
+% --- Minimal Footer: Page Number ONLY (no duplicated title/course/section) ---
+\setbeamertemplate{footline}{%
+  \ifnum\value{framenumber}>1%
+  \begin{tikzpicture}[remember picture, overlay]
+    \node[anchor=east, text=Muted, font=\fontsize{7.5}{9}\selectfont]
+      at ([xshift=-0.75cm, yshift=0.28cm]current page.south east)
+      {\insertframenumber\,/\,\inserttotalframenumber};
+  \end{tikzpicture}%
+  \vbox to 0.38cm{}%
+  \fi%
+}
+
+% --- Minimalist Typography Helpers ---
+
+% Section subheading on a slide
+\newcommand{\subhead}[1]{%
+  \noindent{\fontsize{8.8}{10.5}\selectfont\bfseries\color{Ink}#1}\par\vspace{2.5pt}%
+}
+
+% Clean equation block with subtle left accent rule (no full border box)
+\newcommand{\eqblock}[1]{%
+  \par\vspace{2pt}%
+  \noindent\begin{tikzpicture}
+    \node[
+      fill=Tint,
+      inner xsep=10pt,
+      inner ysep=5.5pt,
+      text width=\dimexpr\linewidth-22pt\relax,
+      align=left
+    ] (eq) {%
+      {\fontsize{8.8}{11.5}\selectfont\color{Ink}\abovedisplayskip=2pt\belowdisplayskip=2pt #1}%
+    };
+    \draw[Accent, line width=1.8pt] (eq.north west) -- (eq.south west);
+  \end{tikzpicture}%
+  \par\vspace{3pt}%
+}
+
+% Minimal metric stat (typographic, no box)
+\newcommand{\statitem}[3]{%
+  \noindent{\fontsize{16.5}{18.5}\selectfont\bfseries\color{Ink}#1}\par\vspace{1pt}%
+  {\raggedright\fontsize{7.6}{9.2}\selectfont\bfseries\color{Accent}#2\par}%
+  {\raggedright\fontsize{7.0}{8.8}\selectfont\color{Muted}#3\par}%
+}
+
+% Full-screen / nearly full-screen screenshot with clean 1-line caption
+% Usage: \fullscreenshot[maxHeight]{screenshots/file.png}{Caption}{Capture hint}
+\newcommand{\fullscreenshot}[4][6.15cm]{%
+  \centering
+  \IfFileExists{#2}{%
+    \begin{tikzpicture}
+      \node[draw=Border, line width=0.5pt, inner sep=1pt, fill=Canvas] {%
+        \includegraphics[width=\dimexpr\linewidth-4pt\relax, height=#1, keepaspectratio]{#2}%
+      };
+    \end{tikzpicture}%
+  }{%
+    \begin{tikzpicture}
+      \node[
+        draw=Border,
+        dashed,
+        fill=Tint,
+        line width=0.7pt,
+        minimum width=\dimexpr\linewidth-2pt\relax,
+        minimum height=#1,
+        text width=\dimexpr\linewidth-36pt\relax,
+        align=center,
+        inner sep=12pt
+      ] {%
+        {\fontsize{10}{12}\selectfont\bfseries\color{Ink}#3}\par\vspace{6pt}%
+        {\ttfamily\fontsize{8}{10}\selectfont\color{Accent}\detokenize{#2}}\par\vspace{6pt}%
+        {\fontsize{8}{11}\selectfont\color{Muted}#4}%
+      };
+    \end{tikzpicture}%
+  }%
+  \par\vspace{4pt}%
+  {\fontsize{7.6}{9.5}\selectfont\color{Muted}#3\par}%
+}
+
+% Clean list spacing
+\setlength{\leftmargini}{1.15em}
+\setlength{\itemsep}{4pt}

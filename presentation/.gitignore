@@ -1,0 +1,12 @@
+# Temporary LaTeX build artifacts and rendered previews (main.pdf is tracked in git)
+*.aux
+*.log
+*.nav
+*.out
+*.snm
+*.toc
+*.vrb
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+preview/

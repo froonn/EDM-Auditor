@@ -68,6 +68,14 @@
 
 ## Журнал
 
+### 2026-12-05: презентация курсового проекта в LaTeX Beamer (`presentation/`)
+
+- Создана минималистичная 18-слайдовая презентация курсового проекта в [`presentation/`](../presentation/)
+  (`XeLaTeX`, `16:9`, шрифт `Montserrat`) по сценарию [`presentation-script.md`](presentation-script.md):
+  архитектурные схемы и конвейер обработки в TikZ, таблицы стека/БД/проверок/API, 4 полноэкранных слайда
+  со скриншотами интерфейса и HTML-отчёта из `docs/screenshots/`, а также скомпилированный
+  [`presentation/main.pdf`](../presentation/main.pdf).
+
 ### 2026-11-26: изолированный проект Docker Compose в инструкциях запуска
 
 - В [`README.md`](../README.md) и [`docker.md`](docker.md) команды Docker Compose обновлены с флагом

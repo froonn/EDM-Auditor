@@ -1,0 +1,197 @@
+% ==============================================================================
+% Слайды 7–10: Конвейер, база НПА, гибридный движок аудита и REST API
+% ==============================================================================
+
+% --- Слайд 7: Как работает система: от НПА к отчёту ---
+\begin{frame}{Сквозной конвейер обработки: от НПА к отчёту}
+\centering
+\vspace{0.05cm}
+\begin{tikzpicture}[
+  x=1cm, y=1cm,
+  >=Stealth,
+  stagebox/.style={draw=Border, line width=0.65pt, rounded corners=2pt, fill=Tint, align=center, font=\fontsize{7.3}{9.0}\selectfont, text=Ink, minimum height=1.14cm},
+  accentstage/.style={draw=Accent, line width=0.85pt, rounded corners=2pt, fill=AccentSoft, align=center, font=\fontsize{7.3}{9.0}\selectfont, text=Ink, minimum height=1.14cm},
+  arr/.style={->, draw=Accent, line width=0.9pt}
+]
+  % Верхняя ветвь: НПА
+  \node[stagebox, minimum width=4.05cm] (npa) at (2.25, 4.35)
+    {\textbf{1. Загрузка НПА}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont Извлечение правил с цитатами}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont и построение индекса RAG}};
+
+  % Средняя ветвь: Документ
+  \node[stagebox, minimum width=4.05cm] (doc) at (2.25, 2.75)
+    {\textbf{2. Загрузка документа}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont Разбор с точными смещениями}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont и определение типа моделью}};
+
+  % Объединение: Подбор правил
+  \node[stagebox, minimum width=3.55cm] (sel) at (7.05, 3.55)
+    {\textbf{3. Подбор правил}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont Автоматически по типу,}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont вручную и по RAG}};
+
+  % Детерминированная проверка
+  \node[accentstage, minimum width=3.55cm] (det) at (11.75, 3.55)
+    {\textbf{4. Проверка кодом}\\{\color{Body}\fontsize{6.7}{8.2}\selectfont Детерминированный поиск}\\{\color{Body}\fontsize{6.7}{8.2}\selectfont нарушений и кандидатов}};
+
+  % Нижний ряд: Подтверждение моделью и Отчёт
+  \node[stagebox, minimum width=5.65cm] (llm) at (10.70, 1.05)
+    {\textbf{5. Верификация языковой моделью}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont Отсев ложных кандидатов, пояснение причины}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont и генерация рекомендации по исправлению}};
+
+  \node[accentstage, minimum width=4.85cm] (rep) at (3.25, 1.05)
+    {\textbf{6. Отчёт аудита}\\{\color{Body}\fontsize{6.7}{8.2}\selectfont Подсветка в тексте, нормы НПА}\\{\color{Body}\fontsize{6.7}{8.2}\selectfont и автономный HTML-файл}};
+
+  % Стрелки (без пересечений блоков)
+  \draw[arr] (npa.east) -- ++(0.45,0) |- (sel.west);
+  \draw[arr] (doc.east) -- ++(0.45,0) |- (sel.west);
+  \draw[arr] (sel.east) -- (det.west);
+  \draw[arr] (det.south) -- (det.south |- llm.north);
+  \draw[arr] (llm.west) -- (rep.east);
+\end{tikzpicture}
+
+\vspace{0.22cm}
+\noindent{\color{Hairline}\rule{\linewidth}{0.6pt}}\par
+\vspace{0.18cm}
+\noindent{\fontsize{7.9}{10.4}\selectfont\color{Body}
+  \textbf{Сквозная прослеживаемость:} каждое найденное нарушение на выходе конвейера связано с конкретным фрагментом
+  проверяемого документа, исходным правилом и дословной цитатой из загруженного нормативно-правового акта.\par}
+\end{frame}
+
+% --- Слайд 8: База НПА, правила и типы документов ---
+\begin{frame}{База НПА, правила и каталог типов документов}
+\noindent
+\begin{minipage}[t]{0.53\linewidth}
+  \subhead{Динамическая база НПА и структура правила}
+  \noindent{\fontsize{7.8}{10.2}\selectfont
+    Готовой «зашитой» базы законов в системе нет — пользователь сам загружает нужные нормативные акты.
+    Языковая модель извлекает из них структурированные правила:\par}
+  \vspace{0.16cm}
+  \renewcommand{\arraystretch}{1.22}
+  {\fontsize{7.4}{9.6}\selectfont
+  \begin{tabular}{|>{\raggedright\arraybackslash}p{2.25cm}|>{\raggedright\arraybackslash}p{4.50cm}|}
+    \hline
+    \textbf{Атрибут} & \textbf{Назначение в правиле} \\
+    \hline
+    Цитата нормы & Дословная выдержка из НПА и ссылка на фрагмент источника \\
+    \hline
+    Тип и параметры & Вид проверки и точные пороговые значения или шаблоны \\
+    \hline
+    Критичность & Уровень важности нарушения (низкая, средняя, высокая, критическая) \\
+    \hline
+    Применимость & Универсальное правило, привязка к типам документов или ручной выбор \\
+    \hline
+    Активность & Включение и выключение правила без удаления из базы \\
+    \hline
+  \end{tabular}
+  }
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.43\linewidth}
+  \subhead{Векторный индекс RAG}
+  \begin{itemize}\setlength{\itemsep}{3pt}
+    \item По загруженным НПА автоматически строится векторный индекс фрагментов.
+    \item При настройке аудита индекс подсказывает релевантные правила, которые могли не попасть в базовый набор по типу документа.
+  \end{itemize}
+
+  \vspace{0.22cm}
+  \subhead{Контролируемый каталог типов}
+  \begin{itemize}\setlength{\itemsep}{3pt}
+    \item Если при классификации документа модель встречает незнакомый вид договора или приказа, она не добавляет его бесконтрольно.
+    \item Вместо этого формируется заявка в каталоге типов — окончательное решение об утверждении или отклонении принимает специалист.
+  \end{itemize}
+\end{minipage}
+\end{frame}
+
+% --- Слайд 9: Гибридный движок аудита и настройка проверки ---
+\begin{frame}{Гибридный движок аудита и разделение ответственности}
+\noindent{\fontsize{7.9}{10.2}\selectfont
+  Ключевая идея движка — \textbf{чёткое разделение ответственности между детерминированным кодом и языковой моделью}:
+  числа и шаблоны проверяет код, а контекст и формулировки оценивает модель.\par}
+\vspace{0.12cm}
+
+\renewcommand{\arraystretch}{1.10}
+\noindent{\fontsize{7.2}{9.2}\selectfont
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.75cm}|>{\raggedright\arraybackslash}p{5.00cm}|>{\raggedright\arraybackslash}p{5.35cm}|}
+  \hline
+  \textbf{Тип проверки} & \textbf{Что проверяет код} & \textbf{Примеры нормативных требований} \\
+  \hline
+  Ключевые слова & Наличие обязательных или отсутствие запрещённых терминов & Обязательное упоминание дистанционного характера работы \\
+  \hline
+  Регулярные выражения & Соответствие реквизитов заданному формату & Проверка структуры УНП и банковского счёта IBAN \\
+  \hline
+  Числовые ограничения & Суммы, проценты, минимальные и максимальные пороги & Компенсация расходов не менее 50~BYN \\
+  \hline
+  Даты & Календарные ограничения и интервалы между датами & Уведомление не позднее 10~дней до даты изменения \\
+  \hline
+  Длительности & Сроки в днях, месяцах и годах с приведением единиц & Испытательный срок до 3~мес., отпуск не менее 24~дней \\
+  \hline
+\end{tabular}
+}
+
+\vspace{0.14cm}
+\noindent
+\begin{minipage}[t]{0.48\linewidth}
+  \subhead{Роль языковой модели}
+  \begin{itemize}\setlength{\itemsep}{1.5pt}
+    \item {\fontsize{7.6}{9.6}\selectfont Определяет тип документа и отсеивает ложные числовые кандидаты по контексту.}
+    \item {\fontsize{7.6}{9.6}\selectfont Пишет пояснение нарушения и рекомендацию на языке документа.}
+  \end{itemize}
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.48\linewidth}
+  \subhead{Исключение выдуманных ссылок}
+  \begin{itemize}\setlength{\itemsep}{1.5pt}
+    \item {\fontsize{7.6}{9.6}\selectfont Название НПА и цитату нормы сервер подставляет из правила — выдуманные статьи исключены.}
+    \item {\fontsize{7.6}{9.6}\selectfont Режим отбора правил настраивается до запуска (авто, вручную, комбинированно, все).}
+  \end{itemize}
+\end{minipage}
+\end{frame}
+
+% --- Слайд 10: REST API и обработка ошибок (FastAPI) ---
+\begin{frame}{REST API и обработка ошибок (FastAPI)}
+\noindent
+\begin{minipage}[t]{0.48\linewidth}
+  \subhead{Основные группы ресурсов API}
+  \renewcommand{\arraystretch}{1.24}
+  {\fontsize{7.2}{9.4}\selectfont
+  \begin{tabular}{|>{\raggedright\arraybackslash}p{2.55cm}|>{\raggedright\arraybackslash}p{3.50cm}|}
+    \hline
+    \textbf{Группа ресурсов} & \textbf{Операции} \\
+    \hline
+    Документы \newline {\color{Muted}\fontsize{6.3}{8}\selectfont\texttt{/api/documents}} & Загрузка файлов, классификация, настройка и запуск аудита \\
+    \hline
+    Нормативные акты \newline {\color{Muted}\fontsize{6.3}{8}\selectfont\texttt{/api/legal-acts}} & Загрузка текстов НПА, извлечение правил, переобработка \\
+    \hline
+    Правила \newline {\color{Muted}\fontsize{6.3}{8}\selectfont\texttt{/api/rules}} & Фильтрация, правка параметров, включение и создание \\
+    \hline
+    Типы документов \newline {\color{Muted}\fontsize{6.3}{8}\selectfont\texttt{/api/document-types}} & Управление каталогом типов и обработка заявок модели \\
+    \hline
+    Отчёты \newline {\color{Muted}\fontsize{6.1}{8}\selectfont\texttt{/api/reports/\{id\}/export}} & Выгрузка автономного HTML-отчёта по идентификатору \\
+    \hline
+  \end{tabular}
+  }
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.48\linewidth}
+  \subhead{Единый контракт ошибок HTTP}
+  \renewcommand{\arraystretch}{1.24}
+  {\fontsize{7.2}{9.4}\selectfont
+  \begin{tabular}{|>{\raggedright\arraybackslash}p{1.25cm}|>{\raggedright\arraybackslash}p{4.80cm}|}
+    \hline
+    \textbf{Код} & \textbf{Диагностируемая ситуация} \\
+    \hline
+    \textbf{400 / 415} & Пустой, повреждённый файл или неподдерживаемый формат документа \\
+    \hline
+    \textbf{409} & Конфликт при загрузке НПА с уже существующим кодом \\
+    \hline
+    \textbf{422} & Некорректные параметры правила или ошибки проверки запроса \\
+    \hline
+    \textbf{429} & Превышение квоты запросов внешнего провайдера модели \\
+    \hline
+    \textbf{503} & Сбой или недоступность языковой модели (пустой отчёт не создаётся) \\
+    \hline
+    \textbf{504} & Превышение допустимого времени ожидания ответа модели \\
+    \hline
+  \end{tabular}
+  }
+\end{minipage}
+
+\vspace{0.22cm}
+\noindent{\fontsize{7.8}{10.2}\selectfont\color{Muted}
+  Все ошибки возвращаются в унифицированной структуре JSON с машиночитаемым кодом и понятным сообщением для веб-интерфейса.\par}
+\end{frame}

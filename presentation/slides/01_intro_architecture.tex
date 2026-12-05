@@ -1,0 +1,286 @@
+% ==============================================================================
+% Слайды 1–6: Титульный, актуальность, архитектура, БД и разбор документов
+% ==============================================================================
+
+% --- Слайд 1: Титульный ---
+\begin{frame}[plain]
+\vspace*{0.55cm}
+\noindent{\fontsize{7.8}{10.5}\selectfont\color{Muted}%
+  Белорусский государственный университет информатики и радиоэлектроники\\
+  Факультет информационных технологий и управления \enspace\textbar\enspace
+  Кафедра интеллектуальных информационных технологий\par}
+
+\vspace{0.35cm}
+\noindent{\fontsize{8.2}{10.8}\selectfont\color{Accent}\bfseries
+  Курсовой проект по дисциплине «Технологии и инструментальные средства проектирования интеллектуальных систем»\par}
+
+\vspace{0.85cm}
+\noindent{\fontsize{28}{32}\selectfont\bfseries\color{Ink}EDM-Auditor\par}
+
+\vspace{0.28cm}
+\noindent{\fontsize{11.5}{15.5}\selectfont\color{Body}
+  Система автоматизированного аудита электронных документов\\
+  на соответствие нормативно-правовым актам Республики Беларусь\par}
+
+\vspace{0.85cm}
+\noindent{\color{Hairline}\rule{\linewidth}{0.7pt}}\par
+\vspace{0.42cm}
+
+\noindent{\fontsize{9.2}{12}\selectfont\color{Ink}%
+  \authorOne\hspace{1.4em}\authorTwo\hspace{1.4em}\authorThree\par}
+
+\vfill
+\noindent{\fontsize{8.0}{10}\selectfont\color{Muted}%
+  Минск, 2026\hfill\texttt{github.com/froonn/EDM-Auditor}\par}
+\vspace{0.25cm}
+\end{frame}
+
+% --- Слайд 2: Актуальность, проблема и цель проекта ---
+\begin{frame}{Актуальность, проблема и цель проекта}
+\noindent
+\begin{minipage}[t]{0.47\linewidth}
+  \subhead{Проблематика ручной проверки}
+  \begin{itemize}\setlength{\itemsep}{2.5pt}
+    \item В кадровом и договорном документообороте специалисты вручную проверяют контракты, договоры подряда и приказы.
+    \item При большом потоке легко пропустить нарушение сроков, забыть обязательный реквизит (УНП, IBAN) или ошибиться в размере отпуска и испытательного срока.
+    \item Ручной поиск норм в НПА и сверка их с текстом документа занимают много времени.
+  \end{itemize}
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.49\linewidth}
+  \subhead{Цель и ключевой принцип}
+  \begin{itemize}\setlength{\itemsep}{2.5pt}
+    \item \textbf{Цель проекта:} автоматизировать техническую проверку электронных документов по загруженным НПА Республики Беларусь.
+    \item \textbf{Принцип работы:} EDM-Auditor не заменяет юриста, а снимает рутину — подсвечивает потенциальные нарушения прямо в тексте.
+    \item Для каждого замечания выводятся точная цитата нормы, пояснение модели и рекомендация по исправлению.
+  \end{itemize}
+\end{minipage}
+
+\vspace{0.24cm}
+\noindent{\color{Hairline}\rule{\linewidth}{0.6pt}}\par
+\vspace{0.18cm}
+
+\subhead{Ключевые задачи реализации}
+\noindent
+\begin{minipage}[t]{0.31\linewidth}
+  {\fontsize{10.2}{11.8}\selectfont\bfseries\color{Accent}01}\hspace{5pt}%
+  {\fontsize{8.0}{10.0}\selectfont\bfseries\color{Ink}Извлечение правил из НПА}\par\vspace{2pt}
+  {\raggedright\fontsize{7.4}{9.6}\selectfont\color{Muted}Загрузка актов, разбиение на фрагменты, выделение проверяемых норм с цитатами.\par}
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.31\linewidth}
+  {\fontsize{10.2}{11.8}\selectfont\bfseries\color{Accent}02}\hspace{5pt}%
+  {\fontsize{8.0}{10.0}\selectfont\bfseries\color{Ink}Гибридный аудит}\par\vspace{2pt}
+  {\raggedright\fontsize{7.4}{9.6}\selectfont\color{Muted}Числовые и шаблонные проверки кодом в связке с подтверждением языковой моделью.\par}
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.31\linewidth}
+  {\fontsize{10.2}{11.8}\selectfont\bfseries\color{Accent}03}\hspace{5pt}%
+  {\fontsize{8.0}{10.0}\selectfont\bfseries\color{Ink}Наглядный отчёт}\par\vspace{2pt}
+  {\raggedright\fontsize{7.4}{9.6}\selectfont\color{Muted}Двухпанельный веб-интерфейс с точной подсветкой и автономный HTML-отчёт.\par}
+\end{minipage}
+\end{frame}
+
+% --- Слайд 3: Архитектура и стек технологий ---
+\begin{frame}{Архитектура и стек технологий}
+\noindent{\fontsize{7.8}{10.0}\selectfont
+  Клиент-серверная система разворачивается одной командой \texttt{docker compose up --build -d} без внешней СУБД.\par}
+\vspace{0.12cm}
+
+\renewcommand{\arraystretch}{1.10}
+\noindent{\fontsize{7.2}{9.0}\selectfont
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.6cm}|>{\raggedright\arraybackslash}p{4.75cm}|>{\raggedright\arraybackslash}p{5.75cm}|}
+  \hline
+  \textbf{Слой системы} & \textbf{Технологии} & \textbf{Назначение} \\
+  \hline
+  Веб-интерфейс & React~19, TypeScript, Vite, Tailwind~CSS, TanStack~Query & Загрузка документов, экран аудита, редактор правил и отчёты \\
+  \hline
+  Серверная часть & Python, FastAPI, REST~API & Приём запросов, разбор файлов, аудит, единый формат ошибок \\
+  \hline
+  Хранение и поиск & SQLite, SQLAlchemy~2, Alembic, индекс RAG на SQLite & Реляционная база, миграции схемы и векторный поиск норм \\
+  \hline
+  Развёртывание & Docker, Docker~Compose, Nginx & Воспроизводимая сборка и проксирование API в контейнерах \\
+  \hline
+\end{tabular}
+}
+
+\vspace{0.16cm}
+\subhead{Варианты подключения языковых моделей (переключаются без правки кода)}
+\renewcommand{\arraystretch}{1.10}
+\noindent{\fontsize{7.2}{9.0}\selectfont
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.6cm}|>{\raggedright\arraybackslash}p{4.75cm}|>{\raggedright\arraybackslash}p{5.75cm}|}
+  \hline
+  \textbf{Конфигурация} & \textbf{Используемые модели} & \textbf{Условия запуска} \\
+  \hline
+  \textbf{Google AI Studio} (основная) & Google Gemini (\texttt{gemini-3.1-flash-lite}, \texttt{gemini-embedding-2}) & Ключ API (подходит бесплатный тариф Google AI Studio) \\
+  \hline
+  LM Studio & Локальная LLM и локальные векторные представления & Запущенный локальный сервер моделей без интернета \\
+  \hline
+  OpenRouter & Внешние модели (OpenAI-совместимый API) и локальный поиск & Ключ API OpenRouter и локальный векторный сервер \\
+  \hline
+\end{tabular}
+}
+\end{frame}
+
+% --- Слайд 4: Модульная архитектура системы (TikZ на весь слайд) ---
+\begin{frame}{Модульная архитектура системы}
+\centering
+\vspace{0.02cm}
+\begin{tikzpicture}[
+  x=1cm, y=1cm,
+  >=Stealth,
+  layer/.style={draw=Border, line width=0.7pt, rounded corners=2pt, fill=Tint},
+  ltitle/.style={anchor=north west, font=\fontsize{7.2}{8.6}\selectfont\bfseries, text=Accent},
+  mod/.style={draw=Border, line width=0.6pt, rounded corners=2pt, fill=Canvas, align=center, font=\fontsize{6.9}{8.4}\selectfont, text=Ink},
+  accentmod/.style={draw=Accent, line width=0.8pt, rounded corners=2pt, fill=AccentSoft, align=center, font=\fontsize{6.9}{8.4}\selectfont\bfseries, text=Ink},
+  flow/.style={->, draw=Muted, line width=0.8pt}
+]
+  % Слой 1: Веб-интерфейс
+  \draw[layer] (0, 5.40) rectangle (14.2, 6.50);
+  \node[ltitle] at (0.18, 6.44) {1. Веб-интерфейс (React 19 + TypeScript + TanStack Query)};
+  \node[mod, minimum width=2.48cm, minimum height=0.56cm] (ui1) at (1.46, 5.77) {Реестр документов};
+  \node[mod, minimum width=2.48cm, minimum height=0.56cm] (ui2) at (4.28, 5.77) {База НПА};
+  \node[mod, minimum width=2.48cm, minimum height=0.56cm] (ui3) at (7.10, 5.77) {Каталог правил};
+  \node[mod, minimum width=2.48cm, minimum height=0.56cm] (ui4) at (9.92, 5.77) {Типы документов};
+  \node[accentmod, minimum width=2.48cm, minimum height=0.56cm] (ui5) at (12.74, 5.77) {Экран аудита};
+
+  % Слой 2: REST API
+  \draw[layer] (0, 4.02) rectangle (14.2, 4.94);
+  \node[ltitle] at (0.18, 4.88) {2. Серверный слой REST API (FastAPI)};
+  \node[mod, minimum width=13.76cm, minimum height=0.42cm] (api) at (7.10, 4.33)
+    {Маршрутизация HTTP-запросов \enspace\textbar\enspace Проверка входных данных \enspace\textbar\enspace Пул потоков \enspace\textbar\enspace Единый формат ошибок};
+
+  % Слой 3: Прикладные модули
+  \draw[layer] (0, 1.48) rectangle (14.2, 3.56);
+  \node[ltitle] at (0.18, 3.50) {3. Прикладные модули предметной области};
+
+  \node[mod, minimum width=3.18cm, minimum height=0.60cm] (m1) at (1.82, 2.78)
+    {\textbf{Разбор документов}\\{\color{Muted}\fontsize{6.2}{7.6}\selectfont TXT, DOCX, PDF + смещения}};
+  \node[mod, minimum width=3.18cm, minimum height=0.60cm] (m2) at (5.34, 2.78)
+    {\textbf{Классификация и отбор}\\{\color{Muted}\fontsize{6.2}{7.6}\selectfont Типы и применимость правил}};
+  \node[mod, minimum width=3.18cm, minimum height=0.60cm] (m3) at (8.86, 2.78)
+    {\textbf{Проверка правил}\\{\color{Muted}\fontsize{6.2}{7.6}\selectfont Контроль параметров и цитат}};
+  \node[accentmod, minimum width=3.18cm, minimum height=0.60cm] (m4) at (12.38, 2.78)
+    {Гибридный движок аудита\\{\color{Body}\normalfont\fontsize{6.2}{7.6}\selectfont Код + верификация моделью}};
+
+  \node[mod, minimum width=4.34cm, minimum height=0.58cm] (m5) at (2.40, 1.93)
+    {\textbf{Векторный поиск (RAG)}\\{\color{Muted}\fontsize{6.3}{7.8}\selectfont Индексация НПА и подсказка правил}};
+  \node[mod, minimum width=4.34cm, minimum height=0.58cm] (m6) at (7.10, 1.93)
+    {\textbf{Генерация отчётов}\\{\color{Muted}\fontsize{6.3}{7.8}\selectfont Автономный HTML-файл с подсветкой}};
+  \node[mod, minimum width=4.34cm, minimum height=0.58cm] (m7) at (11.80, 1.93)
+    {\textbf{Адаптер языковых моделей}\\{\color{Muted}\fontsize{6.3}{7.8}\selectfont Профили, таймауты и повторы}};
+
+  % Слой 4: Хранилище и внешние провайдеры
+  \draw[layer] (0, 0.0) rectangle (8.85, 1.04);
+  \node[ltitle] at (0.18, 0.98) {4а. Слой хранения данных};
+  \node[mod, minimum width=4.05cm, minimum height=0.46cm] (db1) at (2.23, 0.36)
+    {\textbf{SQLite} (SQLAlchemy~2 + Alembic)};
+  \node[mod, minimum width=4.05cm, minimum height=0.46cm] (db2) at (6.62, 0.36)
+    {\textbf{Векторный индекс RAG} (SQLite)};
+
+  \draw[layer] (9.15, 0.0) rectangle (14.2, 1.04);
+  \node[ltitle] at (9.33, 0.98) {4б. Провайдеры моделей};
+  \node[mod, minimum width=4.68cm, minimum height=0.46cm, font=\fontsize{6.7}{8.2}\selectfont] (llm) at (11.675, 0.36)
+    {Google Gemini \textbar\ LM Studio \textbar\ OpenRouter};
+
+  % Вертикальные связи между слоями
+  \draw[flow, <->] (7.10, 5.40) -- node[right, font=\fontsize{6.4}{7.8}\selectfont, text=Muted] {HTTP / JSON} (7.10, 4.94);
+  \draw[flow, <->] (7.10, 4.02) -- (7.10, 3.56);
+  \draw[flow, <->] (4.42, 1.48) -- (4.42, 1.04);
+  \draw[flow, <->] (11.675, 1.48) -- (11.675, 1.04);
+\end{tikzpicture}
+\end{frame}
+
+% --- Слайд 5: Схема базы данных (SQLite + Alembic) ---
+\begin{frame}{Схема базы данных и целостность хранения}
+\noindent
+\begin{minipage}[t]{0.31\linewidth}
+  \statitem{13}{реляционных таблиц}{10 сущностей и 3 таблицы связей «многие-ко-многим»}
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.31\linewidth}
+  \statitem{9}{миграций Alembic}{последовательное версионирование схемы без потерь}
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.31\linewidth}
+  \statitem{1}{атомарная транзакция}{запись отчёта уже после сетевых вызовов к модели}
+\end{minipage}
+
+\vspace{0.14cm}
+\renewcommand{\arraystretch}{1.12}
+\noindent{\fontsize{7.3}{9.2}\selectfont
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.95cm}|>{\raggedright\arraybackslash}p{5.55cm}|>{\raggedright\arraybackslash}p{4.6cm}|}
+  \hline
+  \textbf{Логическая группа} & \textbf{Хранимые сущности} & \textbf{Роль в системе} \\
+  \hline
+  Документы и типы & Документы, абзацы со смещениями, каталог, подтверждённые типы и заявки модели & Восстановление текста и подтверждённая классификация \\
+  \hline
+  Нормативная база & Нормативные акты, журналы извлечения, правила проверки и привязки к типам & Управляемая база правил с каскадным обновлением \\
+  \hline
+  Аудит и расширение & Отчёты аудита, нарушения со снимками норм, учётные записи пользователей & История проверок и задел под ролевой доступ \\
+  \hline
+\end{tabular}
+}
+
+\vspace{0.14cm}
+\subhead{Ключевые инженерные гарантии}
+\begin{itemize}\setlength{\itemsep}{1.8pt}
+  \item {\fontsize{7.7}{9.8}\selectfont\textbf{Отсутствие блокировок БД:} SQLite не удерживается в транзакции во время запросов к LLM — отчёт и нарушения записываются атомарно после получения ответов.}
+  \item {\fontsize{7.7}{9.8}\selectfont\textbf{Сохранность архивных отчётов:} каждое нарушение хранит снимок кода, названия и цитаты нормы, поэтому отчёт читаем даже после изменения или удаления правила.}
+  \item {\fontsize{7.7}{9.8}\selectfont\textbf{Независимый векторный индекс:} векторные представления фрагментов НПА хранятся в отдельном хранилище SQLite.}
+\end{itemize}
+\end{frame}
+
+% --- Слайд 6: Парсинг документов и точность смещений ---
+\begin{frame}{Разбор документов и точность позиционирования}
+\centering
+\begin{tikzpicture}[
+  x=1cm, y=1cm,
+  >=Stealth,
+  pbox/.style={draw=Border, line width=0.65pt, rounded corners=2pt, fill=Tint, align=center, font=\fontsize{7.5}{9.3}\selectfont, text=Ink, minimum height=1.08cm},
+  accbox/.style={draw=Accent, line width=0.8pt, rounded corners=2pt, fill=AccentSoft, align=center, font=\fontsize{7.5}{9.3}\selectfont, text=Ink, minimum height=1.08cm},
+  arr/.style={->, draw=Accent, line width=0.9pt}
+]
+  \node[pbox, minimum width=2.85cm] (s1) at (1.55, 0)
+    {\textbf{Входной файл}\\{\color{Muted}\fontsize{6.8}{8.4}\selectfont TXT, DOCX или PDF}};
+  \node[pbox, minimum width=3.05cm] (s2) at (5.05, 0)
+    {\textbf{Нормализация}\\{\color{Muted}\fontsize{6.8}{8.4}\selectfont Единый текст документа}};
+  \node[accbox, minimum width=3.20cm] (s3) at (8.75, 0)
+    {\textbf{Карта границ}\\{\color{Body}\fontsize{6.8}{8.4}\selectfont Начало и конец абзацев}};
+  \node[pbox, minimum width=3.05cm] (s4) at (12.45, 0)
+    {\textbf{Точная подсветка}\\{\color{Muted}\fontsize{6.8}{8.4}\selectfont Интерфейс и HTML-отчёт}};
+
+  \draw[arr] (s1) -- (s2);
+  \draw[arr] (s2) -- (s3);
+  \draw[arr] (s3) -- (s4);
+\end{tikzpicture}
+
+\vspace{0.32cm}
+\noindent
+\begin{minipage}[t]{0.52\linewidth}
+  \subhead{Поддерживаемые форматы документов}
+  \renewcommand{\arraystretch}{1.28}
+  {\fontsize{7.6}{10.0}\selectfont
+  \begin{tabular}{|>{\raggedright\arraybackslash}p{1.4cm}|>{\raggedright\arraybackslash}p{5.2cm}|}
+    \hline
+    \textbf{Формат} & \textbf{Особенности извлечения текста} \\
+    \hline
+    \textbf{TXT} & Прямое чтение текста с определением кодировки и разбиением на абзацы \\
+    \hline
+    \textbf{DOCX} & Извлечение абзацев и содержимого таблиц в исходном порядке следования \\
+    \hline
+    \textbf{PDF} & Чтение документов с текстовым слоем с сохранением структуры фрагментов \\
+    \hline
+  \end{tabular}
+  }
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.44\linewidth}
+  \subhead{Как достигается точность подсветки}
+  \begin{itemize}\setlength{\itemsep}{3pt}
+    \item Все входные форматы приводятся к единому нормализованному тексту документа.
+    \item Для каждого абзаца фиксируются точные символьные границы начала и конца в общем тексте.
+    \item Движок аудита возвращает точные символьные координаты каждого нарушения, благодаря чему подсветка в веб-интерфейсе и в выгружаемом HTML-отчёте попадает в нужный фрагмент без сдвигов.
+  \end{itemize}
+\end{minipage}
+\end{frame}
