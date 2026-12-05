@@ -1,5 +1,5 @@
 % ==============================================================================
-% Слайды 1–6: Титульный, актуальность, архитектура, БД и разбор документов
+% Слайды 1–7: Титульный, актуальность, стек, архитектура, модули, БД и разбор
 % ==============================================================================
 
 % --- Слайд 1: Титульный ---
@@ -7,8 +7,7 @@
 \vspace*{0.55cm}
 \noindent{\fontsize{7.8}{10.5}\selectfont\color{Muted}%
   Белорусский государственный университет информатики и радиоэлектроники\\
-  Факультет информационных технологий и управления \enspace\textbar\enspace
-  Кафедра интеллектуальных информационных технологий\par}
+  Факультет информационных технологий и управления \enspace\textbar\enspace Кафедра ИИТ\par}
 
 \vspace{0.35cm}
 \noindent{\fontsize{8.2}{10.8}\selectfont\color{Accent}\bfseries
@@ -52,7 +51,7 @@
   \begin{itemize}\setlength{\itemsep}{2.5pt}
     \item \textbf{Цель проекта:} автоматизировать техническую проверку электронных документов по загруженным НПА Республики Беларусь.
     \item \textbf{Принцип работы:} EDM-Auditor не заменяет юриста, а снимает рутину — подсвечивает потенциальные нарушения прямо в тексте.
-    \item Для каждого замечания выводятся точная цитата нормы, пояснение модели и рекомендация по исправлению.
+    \item Для каждого замечания выводятся точная цитата нормы, пояснение языковой модели (LLM) и рекомендация по исправлению.
   \end{itemize}
 \end{minipage}
 
@@ -84,7 +83,7 @@
 % --- Слайд 3: Архитектура и стек технологий ---
 \begin{frame}{Архитектура и стек технологий}
 \noindent{\fontsize{7.8}{10.0}\selectfont
-  Клиент-серверная система разворачивается одной командой \texttt{docker compose up --build -d} без внешней СУБД.\par}
+  Клиент-серверная система запускается в Docker Compose на порту \texttt{:8080} без внешней СУБД.\par}
 \vspace{0.12cm}
 
 \renewcommand{\arraystretch}{1.10}
@@ -95,7 +94,7 @@
   \hline
   Веб-интерфейс & React~19, TypeScript, Vite, Tailwind~CSS, TanStack~Query & Загрузка документов, экран аудита, редактор правил и отчёты \\
   \hline
-  Серверная часть & Python, FastAPI, REST~API & Приём запросов, разбор файлов, аудит, единый формат ошибок \\
+  Серверная часть & Python, FastAPI, Uvicorn, REST~API & Приём запросов, разбор файлов, аудит, единый формат ошибок \\
   \hline
   Хранение и поиск & SQLite, SQLAlchemy~2, Alembic, индекс RAG на SQLite & Реляционная база, миграции схемы и векторный поиск норм \\
   \hline
@@ -112,86 +111,152 @@
   \hline
   \textbf{Конфигурация} & \textbf{Используемые модели} & \textbf{Условия запуска} \\
   \hline
-  \textbf{Google AI Studio} (основная) & Google Gemini (\texttt{gemini-3.1-flash-lite}, \texttt{gemini-embedding-2}) & Ключ API (подходит бесплатный тариф Google AI Studio) \\
+  \textbf{Google AI Studio} (основная) & Google Gemini (\texttt{gemini-3.1-flash-lite}, \texttt{gemini-embedding-2}) & Ключ API (бесплатный тариф); работает в Docker и локально \\
   \hline
-  LM Studio & Локальная LLM и локальные векторные представления & Запущенный локальный сервер моделей без интернета \\
+  LM Studio & Локальная языковая модель и локальные векторные представления & Запущенный локальный сервер моделей (локально без Docker) \\
   \hline
-  OpenRouter & Внешние модели (OpenAI-совместимый API) и локальный поиск & Ключ API OpenRouter и локальный векторный сервер \\
+  OpenRouter & Внешние модели (OpenAI-совместимый API) и локальный поиск & Ключ OpenRouter и локальный векторный сервер (без Docker) \\
   \hline
 \end{tabular}
 }
 \end{frame}
 
-% --- Слайд 4: Модульная архитектура системы (TikZ на весь слайд) ---
-\begin{frame}{Модульная архитектура системы}
-\centering
-\vspace{0.02cm}
+% --- Слайд 4: Общая архитектура системы (в стиле диаграммы развёртывания Docker Compose) ---
+\begin{frame}{Общая архитектура системы}
+\begin{center}
+\vspace{-0.10cm}
 \begin{tikzpicture}[
   x=1cm, y=1cm,
   >=Stealth,
-  layer/.style={draw=Border, line width=0.7pt, rounded corners=2pt, fill=Tint},
-  ltitle/.style={anchor=north west, font=\fontsize{7.2}{8.6}\selectfont\bfseries, text=Accent},
-  mod/.style={draw=Border, line width=0.6pt, rounded corners=2pt, fill=Canvas, align=center, font=\fontsize{6.9}{8.4}\selectfont, text=Ink},
-  accentmod/.style={draw=Accent, line width=0.8pt, rounded corners=2pt, fill=AccentSoft, align=center, font=\fontsize{6.9}{8.4}\selectfont\bfseries, text=Ink},
-  flow/.style={->, draw=Muted, line width=0.8pt}
+  dcbox/.style={draw=Border, dashed, line width=1.05pt, rounded corners=4pt, fill=Tint},
+  svc/.style={draw=Ink!75, line width=0.9pt, rounded corners=3pt, fill=Canvas, align=center},
+  tealsvc/.style={draw=TealMuted, line width=0.95pt, rounded corners=3pt, fill=Canvas, align=center},
+  ext/.style={draw=Muted, dashed, line width=0.9pt, rounded corners=3pt, fill=Canvas, align=center},
+  lbl/.style={fill=Tint, inner sep=1.8pt, font=\fontsize{6.6}{7.8}\selectfont\bfseries, text=Ink},
+  lblw/.style={fill=Canvas, inner sep=1.8pt, font=\fontsize{6.6}{7.8}\selectfont\bfseries, text=Ink},
+  bluearr/.style={<->, draw=Accent, line width=0.95pt},
+  tealarr/.style={<->, draw=TealMuted, line width=0.95pt},
+  darkarr/.style={<->, draw=Ink!75, line width=0.95pt},
+  dasharr/.style={<->, draw=Muted, dashed, line width=0.9pt}
 ]
-  % Слой 1: Веб-интерфейс
-  \draw[layer] (0, 5.40) rectangle (14.2, 6.50);
-  \node[ltitle] at (0.18, 6.44) {1. Веб-интерфейс (React 19 + TypeScript + TanStack Query)};
-  \node[mod, minimum width=2.48cm, minimum height=0.56cm] (ui1) at (1.46, 5.77) {Реестр документов};
-  \node[mod, minimum width=2.48cm, minimum height=0.56cm] (ui2) at (4.28, 5.77) {База НПА};
-  \node[mod, minimum width=2.48cm, minimum height=0.56cm] (ui3) at (7.10, 5.77) {Каталог правил};
-  \node[mod, minimum width=2.48cm, minimum height=0.56cm] (ui4) at (9.92, 5.77) {Типы документов};
-  \node[accentmod, minimum width=2.48cm, minimum height=0.56cm] (ui5) at (12.74, 5.77) {Экран аудита};
+  % Внешняя пунктирная рамка Docker Compose
+  \draw[dcbox] (0.0, 0.0) rectangle (9.65, 5.48);
+  \node[anchor=north west, font=\fontsize{8.0}{9.4}\selectfont\bfseries, text=Ink]
+    at (0.24, 5.36) {Docker Compose (2 сервиса и общий том данных)};
 
-  % Слой 2: REST API
-  \draw[layer] (0, 4.02) rectangle (14.2, 4.94);
-  \node[ltitle] at (0.18, 4.88) {2. Серверный слой REST API (FastAPI)};
-  \node[mod, minimum width=13.76cm, minimum height=0.42cm] (api) at (7.10, 4.33)
-    {Маршрутизация HTTP-запросов \enspace\textbar\enspace Проверка входных данных \enspace\textbar\enspace Пул потоков \enspace\textbar\enspace Единый формат ошибок};
+  % Веб-интерфейс
+  \node[svc, minimum width=3.15cm, minimum height=1.84cm] (ui) at (1.82, 3.74) {%
+    {\fontsize{7.8}{9.2}\selectfont\bfseries\color{Ink}Веб-интерфейс (:8080)}\\[2pt]%
+    {\fontsize{7.0}{8.6}\selectfont\color{Body}React~19 $\cdot$ TypeScript $\cdot$ Vite}\\%
+    {\fontsize{7.0}{8.6}\selectfont\color{Body}Nginx (:80) $\cdot$ Tailwind~CSS}\\[2pt]%
+    {\fontsize{6.4}{7.8}\selectfont\color{Muted}Документы $\cdot$ НПА $\cdot$ Правила}\\%
+    {\fontsize{6.4}{7.8}\selectfont\color{Muted}Типы документов $\cdot$ Аудит}%
+  };
 
-  % Слой 3: Прикладные модули
-  \draw[layer] (0, 1.48) rectangle (14.2, 3.56);
-  \node[ltitle] at (0.18, 3.50) {3. Прикладные модули предметной области};
+  % Серверная часть
+  \node[svc, minimum width=4.42cm, minimum height=1.74cm] (api) at (7.08, 3.80) {%
+    {\fontsize{7.8}{9.2}\selectfont\bfseries\color{Ink}Серверная часть (:8000)}\\[2pt]%
+    {\fontsize{7.0}{8.6}\selectfont\color{Body}FastAPI $\cdot$ Uvicorn (1 процесс)}\\%
+    {\fontsize{7.0}{8.6}\selectfont\color{Body}Разбор файлов $\cdot$ Классификация}\\%
+    {\fontsize{7.0}{8.6}\selectfont\color{Body}Движок аудита $\cdot$ HTML-отчёт}%
+  };
 
-  \node[mod, minimum width=3.18cm, minimum height=0.60cm] (m1) at (1.82, 2.78)
-    {\textbf{Разбор документов}\\{\color{Muted}\fontsize{6.2}{7.6}\selectfont TXT, DOCX, PDF + смещения}};
-  \node[mod, minimum width=3.18cm, minimum height=0.60cm] (m2) at (5.34, 2.78)
-    {\textbf{Классификация и отбор}\\{\color{Muted}\fontsize{6.2}{7.6}\selectfont Типы и применимость правил}};
-  \node[mod, minimum width=3.18cm, minimum height=0.60cm] (m3) at (8.86, 2.78)
-    {\textbf{Проверка правил}\\{\color{Muted}\fontsize{6.2}{7.6}\selectfont Контроль параметров и цитат}};
-  \node[accentmod, minimum width=3.18cm, minimum height=0.60cm] (m4) at (12.38, 2.78)
-    {Гибридный движок аудита\\{\color{Body}\normalfont\fontsize{6.2}{7.6}\selectfont Код + верификация моделью}};
+  % SQLite (цилиндр)
+  \node[
+    cylinder,
+    shape border rotate=90,
+    aspect=0.22,
+    draw=TealMuted,
+    line width=0.95pt,
+    fill=Canvas,
+    minimum width=2.72cm,
+    minimum height=1.34cm,
+    align=center
+  ] (db) at (1.92, 1.02) {%
+    {\fontsize{7.6}{9.0}\selectfont\bfseries\color{Ink}SQLite}\\[1.5pt]%
+    {\fontsize{6.9}{8.4}\selectfont\color{Body}Реляционная БД}\\[1pt]%
+    {\fontsize{6.3}{7.8}\selectfont\color{Muted}13 таблиц $\cdot$ 9 миграций}%
+  };
 
-  \node[mod, minimum width=4.34cm, minimum height=0.58cm] (m5) at (2.40, 1.93)
-    {\textbf{Векторный поиск (RAG)}\\{\color{Muted}\fontsize{6.3}{7.8}\selectfont Индексация НПА и подсказка правил}};
-  \node[mod, minimum width=4.34cm, minimum height=0.58cm] (m6) at (7.10, 1.93)
-    {\textbf{Генерация отчётов}\\{\color{Muted}\fontsize{6.3}{7.8}\selectfont Автономный HTML-файл с подсветкой}};
-  \node[mod, minimum width=4.34cm, minimum height=0.58cm] (m7) at (11.80, 1.93)
-    {\textbf{Адаптер языковых моделей}\\{\color{Muted}\fontsize{6.3}{7.8}\selectfont Профили, таймауты и повторы}};
+  % Векторный индекс RAG
+  \node[tealsvc, minimum width=4.42cm, minimum height=1.44cm] (rag) at (7.08, 1.04) {%
+    {\fontsize{7.7}{9.2}\selectfont\bfseries\color{TealMuted}Векторный индекс RAG}\\[2pt]%
+    {\fontsize{7.0}{8.5}\selectfont\color{Body}SQLite $\cdot$ косинусный поиск}\\%
+    {\fontsize{7.0}{8.5}\selectfont\color{Body}Фрагменты НПА до 1200~симв.}\\[1.5pt]%
+    {\fontsize{6.3}{7.8}\selectfont\color{Muted}Общий том Docker с БД и файлами}%
+  };
 
-  % Слой 4: Хранилище и внешние провайдеры
-  \draw[layer] (0, 0.0) rectangle (8.85, 1.04);
-  \node[ltitle] at (0.18, 0.98) {4а. Слой хранения данных};
-  \node[mod, minimum width=4.05cm, minimum height=0.46cm] (db1) at (2.23, 0.36)
-    {\textbf{SQLite} (SQLAlchemy~2 + Alembic)};
-  \node[mod, minimum width=4.05cm, minimum height=0.46cm] (db2) at (6.62, 0.36)
-    {\textbf{Векторный индекс RAG} (SQLite)};
+  % Внешний блок 1: Google AI Studio
+  \node[ext, minimum width=3.42cm, minimum height=1.48cm] (gemini) at (12.38, 3.88) {%
+    {\fontsize{7.6}{9.0}\selectfont\bfseries\color{Accent}Google AI Studio}\\[2pt]%
+    {\fontsize{6.9}{8.4}\selectfont\color{Body}Gemini (основной)}\\[2pt]%
+    {\fontsize{6.3}{7.8}\selectfont\color{Muted}Извлечение правил,}\\%
+    {\fontsize{6.3}{7.8}\selectfont\color{Muted}верификация и векторы}%
+  };
 
-  \draw[layer] (9.15, 0.0) rectangle (14.2, 1.04);
-  \node[ltitle] at (9.33, 0.98) {4б. Провайдеры моделей};
-  \node[mod, minimum width=4.68cm, minimum height=0.46cm, font=\fontsize{6.7}{8.2}\selectfont] (llm) at (11.675, 0.36)
-    {Google Gemini \textbar\ LM Studio \textbar\ OpenRouter};
+  % Внешний блок 2: LM Studio / OpenRouter
+  \node[ext, minimum width=3.42cm, minimum height=1.38cm] (alt) at (12.38, 1.38) {%
+    {\fontsize{7.5}{9.0}\selectfont\bfseries\color{Ink}LM Studio / OpenRouter}\\[2pt]%
+    {\fontsize{6.8}{8.3}\selectfont\color{Body}OpenAI-совместимый API}\\[2pt]%
+    {\fontsize{6.3}{7.8}\selectfont\color{Muted}Альтернативные профили}\\%
+    {\fontsize{6.3}{7.8}\selectfont\color{Muted}(локальный / облачный)}%
+  };
 
-  % Вертикальные связи между слоями
-  \draw[flow, <->] (7.10, 5.40) -- node[right, font=\fontsize{6.4}{7.8}\selectfont, text=Muted] {HTTP / JSON} (7.10, 4.94);
-  \draw[flow, <->] (7.10, 4.02) -- (7.10, 3.56);
-  \draw[flow, <->] (4.42, 1.48) -- (4.42, 1.04);
-  \draw[flow, <->] (11.675, 1.48) -- (11.675, 1.04);
+  % Стрелка UI <-> API
+  \draw[bluearr] (ui.east |- api.west) -- node[above=2pt, lbl] {REST / JSON} (api.west);
+
+  % Стрелка API <-> SQLite (через свободный коридор между UI и SQLite)
+  \draw[darkarr] (api.south west) -- node[sloped, pos=0.46, fill=Tint, inner sep=1.5pt, font=\fontsize{6.4}{7.6}\selectfont\bfseries, text=Ink] {Чтение / запись} ([xshift=0.35cm]db.north);
+
+  % Стрелка API <-> RAG
+  \draw[tealarr] (api.south) -- node[right=3pt, lbl] {Поиск и индексация} (rag.north);
+
+  % Стрелка API <-> Google AI Studio
+  \draw[bluearr] ([yshift=0.08cm]api.east) -- node[above=2pt, lblw] {HTTPS API} (gemini.west);
+
+  % Стрелка API <-> LM Studio / OpenRouter
+  \draw[dasharr] ([yshift=-0.42cm]api.east) -- node[sloped, pos=0.52, fill=Canvas, inner sep=1.5pt, font=\fontsize{6.4}{7.6}\selectfont\bfseries, text=Ink] {HTTP / HTTPS} ([yshift=0.10cm]alt.west);
 \end{tikzpicture}
+\end{center}
+
+\vspace{0.02cm}
+\noindent{\raggedright\fontsize{7.6}{10.0}\selectfont\color{Body}
+  Веб-интерфейс взаимодействует с серверной частью по REST~API через проксирование \texttt{/api/} в Nginx (тайм-аут 900~с);
+  сервер работает в один процесс Uvicorn для бесконфликтной записи в SQLite и хранит БД, индекс RAG и загруженные файлы
+  в общем томе Docker. Провайдер языковых моделей переключается конфигурацией без правки кода.\par}
 \end{frame}
 
-% --- Слайд 5: Схема базы данных (SQLite + Alembic) ---
+% --- Слайд 5 (NEW 3.1): Модульная декомпозиция серверной части ---
+\begin{frame}{Модульная декомпозиция серверной части}
+\noindent{\fontsize{7.9}{10.2}\selectfont
+  Бизнес-логика вынесена за пределы веб-слоя FastAPI в семь независимых прикладных модулей с чёткими границами ответственности:\par}
+\vspace{0.16cm}
+
+\renewcommand{\arraystretch}{1.16}
+\noindent{\fontsize{7.4}{9.5}\selectfont
+\begin{tabular}{|>{\raggedright\arraybackslash}p{3.15cm}|>{\raggedright\arraybackslash}p{3.85cm}|>{\raggedright\arraybackslash}p{6.10cm}|}
+  \hline
+  \textbf{Прикладной модуль} & \textbf{Входные данные} & \textbf{Результат и зона ответственности} \\
+  \hline
+  \textbf{Разбор документов} & Файлы TXT, DOCX и PDF (до 20~МиБ) & Нормализованный текст и карта символьных смещений каждого абзаца \\
+  \hline
+  \textbf{Классификация и отбор} & Текст документа и активный каталог типов & Определение типа, заявки на новые типы и итоговый набор правил \\
+  \hline
+  \textbf{Проверка правил} & Черновики правил от модели и НПА & Контроль структуры, параметров, порогов и дословных цитат норм \\
+  \hline
+  \textbf{Гибридный движок аудита} & Документ и применимые правила & Детерминированный поиск кандидатов и пакетная верификация моделью \\
+  \hline
+  \textbf{Векторный поиск (RAG)} & Тексты НПА и правила & Индексация фрагментов в SQLite и подсказка релевантных норм \\
+  \hline
+  \textbf{Генерация отчётов} & Сохранённый отчёт аудита & Самодостаточный HTML-файл со сводкой, подсветкой и снимками норм \\
+  \hline
+  \textbf{Адаптер моделей} & Конфигурация и запросы к LLM & Единый интерфейс для Gemini, LM~Studio и OpenRouter, повторы и таймауты \\
+  \hline
+\end{tabular}
+}
+\end{frame}
+
+% --- Слайд 6: Схема базы данных (SQLite + Alembic) ---
 \begin{frame}{Схема базы данных и целостность хранения}
 \noindent
 \begin{minipage}[t]{0.31\linewidth}
@@ -225,13 +290,13 @@
 \vspace{0.14cm}
 \subhead{Ключевые инженерные гарантии}
 \begin{itemize}\setlength{\itemsep}{1.8pt}
-  \item {\fontsize{7.7}{9.8}\selectfont\textbf{Отсутствие блокировок БД:} SQLite не удерживается в транзакции во время запросов к LLM — отчёт и нарушения записываются атомарно после получения ответов.}
+  \item {\fontsize{7.7}{9.8}\selectfont\textbf{Отсутствие блокировок БД:} SQLite не удерживается в транзакции во время запросов к языковой модели — отчёт и нарушения записываются атомарно после получения ответов.}
   \item {\fontsize{7.7}{9.8}\selectfont\textbf{Сохранность архивных отчётов:} каждое нарушение хранит снимок кода, названия и цитаты нормы, поэтому отчёт читаем даже после изменения или удаления правила.}
   \item {\fontsize{7.7}{9.8}\selectfont\textbf{Независимый векторный индекс:} векторные представления фрагментов НПА хранятся в отдельном хранилище SQLite.}
 \end{itemize}
 \end{frame}
 
-% --- Слайд 6: Парсинг документов и точность смещений ---
+% --- Слайд 7: Парсинг документов и точность смещений ---
 \begin{frame}{Разбор документов и точность позиционирования}
 \centering
 \begin{tikzpicture}[

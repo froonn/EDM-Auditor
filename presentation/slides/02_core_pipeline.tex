@@ -1,8 +1,8 @@
 % ==============================================================================
-% Слайды 7–10: Конвейер, база НПА, гибридный движок аудита и REST API
+% Слайды 8–13: Конвейер, НПА, параметры, движок, сравнение подходов и REST API
 % ==============================================================================
 
-% --- Слайд 7: Как работает система: от НПА к отчёту ---
+% --- Слайд 8: Как работает система: от НПА к отчёту ---
 \begin{frame}{Сквозной конвейер обработки: от НПА к отчёту}
 \centering
 \vspace{0.05cm}
@@ -13,30 +13,24 @@
   accentstage/.style={draw=Accent, line width=0.85pt, rounded corners=2pt, fill=AccentSoft, align=center, font=\fontsize{7.3}{9.0}\selectfont, text=Ink, minimum height=1.14cm},
   arr/.style={->, draw=Accent, line width=0.9pt}
 ]
-  % Верхняя ветвь: НПА
   \node[stagebox, minimum width=4.05cm] (npa) at (2.25, 4.35)
     {\textbf{1. Загрузка НПА}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont Извлечение правил с цитатами}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont и построение индекса RAG}};
 
-  % Средняя ветвь: Документ
   \node[stagebox, minimum width=4.05cm] (doc) at (2.25, 2.75)
     {\textbf{2. Загрузка документа}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont Разбор с точными смещениями}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont и определение типа моделью}};
 
-  % Объединение: Подбор правил
   \node[stagebox, minimum width=3.55cm] (sel) at (7.05, 3.55)
     {\textbf{3. Подбор правил}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont Автоматически по типу,}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont вручную и по RAG}};
 
-  % Детерминированная проверка
   \node[accentstage, minimum width=3.55cm] (det) at (11.75, 3.55)
     {\textbf{4. Проверка кодом}\\{\color{Body}\fontsize{6.7}{8.2}\selectfont Детерминированный поиск}\\{\color{Body}\fontsize{6.7}{8.2}\selectfont нарушений и кандидатов}};
 
-  % Нижний ряд: Подтверждение моделью и Отчёт
   \node[stagebox, minimum width=5.65cm] (llm) at (10.70, 1.05)
     {\textbf{5. Верификация языковой моделью}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont Отсев ложных кандидатов, пояснение причины}\\{\color{Muted}\fontsize{6.7}{8.2}\selectfont и генерация рекомендации по исправлению}};
 
   \node[accentstage, minimum width=4.85cm] (rep) at (3.25, 1.05)
     {\textbf{6. Отчёт аудита}\\{\color{Body}\fontsize{6.7}{8.2}\selectfont Подсветка в тексте, нормы НПА}\\{\color{Body}\fontsize{6.7}{8.2}\selectfont и автономный HTML-файл}};
 
-  % Стрелки (без пересечений блоков)
   \draw[arr] (npa.east) -- ++(0.45,0) |- (sel.west);
   \draw[arr] (doc.east) -- ++(0.45,0) |- (sel.west);
   \draw[arr] (sel.east) -- (det.west);
@@ -52,7 +46,7 @@
   проверяемого документа, исходным правилом и дословной цитатой из загруженного нормативно-правового акта.\par}
 \end{frame}
 
-% --- Слайд 8: База НПА, правила и типы документов ---
+% --- Слайд 9: База НПА, правила и типы документов ---
 \begin{frame}{База НПА, правила и каталог типов документов}
 \noindent
 \begin{minipage}[t]{0.53\linewidth}
@@ -97,7 +91,47 @@
 \end{minipage}
 \end{frame}
 
-% --- Слайд 9: Гибридный движок аудита и настройка проверки ---
+% --- Слайд 10 (NEW 3.2): Инженерные параметры классификации, RAG и верификации ---
+\begin{frame}{Инженерные параметры классификации, RAG и верификации}
+\noindent
+\begin{minipage}[t]{0.23\linewidth}
+  \statitem{4000}{символов}{максимальный размер фрагмента НПА при извлечении правил}
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.23\linewidth}
+  \statitem{1200 / 120}{символов}{окно и перекрытие фрагментов индекса RAG}
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.23\linewidth}
+  \statitem{0,7}{порог уверенности}{ниже порога тип документа подтверждает человек}
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.23\linewidth}
+  \statitem{$\pm$200}{символов}{окно контекста кандидата при проверке моделью}
+\end{minipage}
+
+\vspace{0.26cm}
+\renewcommand{\arraystretch}{1.20}
+\noindent{\fontsize{7.5}{9.7}\selectfont
+\begin{tabular}{|>{\raggedright\arraybackslash}p{3.25cm}|>{\raggedright\arraybackslash}p{3.35cm}|>{\raggedright\arraybackslash}p{6.50cm}|}
+  \hline
+  \textbf{Этап конвейера} & \textbf{Значение параметра} & \textbf{Инженерное обоснование} \\
+  \hline
+  Извлечение правил из НПА & До 4000~симв., перекрытие 0 & Вмещает целые статьи без дублирования правил на стыках \\
+  \hline
+  Векторный индекс RAG & 1200~симв. / 120~симв.; 3072 или 768~изм. & Сохраняет контекст на границах абзацев; обнуление перекрытия на границах статей \\
+  \hline
+  Классификация документа & Первые 4000 + последние 1000~симв.; порог 0,7 & Заголовок, преамбула и реквизиты подписи определяют вид документа без перегрузки контекста \\
+  \hline
+  Верификация кандидатов & Окно $\pm$200~симв., пакетная передача & Модель оценивает числовое значение в реальной фразе и отсеивает ложные совпадения \\
+  \hline
+  Транспорт и файлы & Файл до 20~МиБ; прокси Nginx 900~с & Защита от переполнения памяти и обрыва длительных обращений к внешним моделям \\
+  \hline
+\end{tabular}
+}
+\end{frame}
+
+% --- Слайд 11: Гибридный движок аудита и разделение ответственности ---
 \begin{frame}{Гибридный движок аудита и разделение ответственности}
 \noindent{\fontsize{7.9}{10.2}\selectfont
   Ключевая идея движка — \textbf{чёткое разделение ответственности между детерминированным кодом и языковой моделью}:
@@ -142,13 +176,39 @@
 \end{minipage}
 \end{frame}
 
-% --- Слайд 10: REST API и обработка ошибок (FastAPI) ---
+% --- Слайд 12 (NEW 3.3): Обоснование гибридного подхода ---
+\begin{frame}{Обоснование гибридного подхода: сравнение с альтернативами}
+\noindent{\fontsize{7.9}{10.2}\selectfont
+  Гибридная схема объединяет точность детерминированных вычислений и гибкость языковой модели при работе с естественным текстом:\par}
+\vspace{0.16cm}
+
+\renewcommand{\arraystretch}{1.24}
+\noindent{\fontsize{7.4}{9.6}\selectfont
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.85cm}|>{\raggedright\arraybackslash}p{3.00cm}|>{\raggedright\arraybackslash}p{3.15cm}|>{\raggedright\arraybackslash}p{3.65cm}|}
+  \hline
+  \textbf{Критерий} & \textbf{Только регулярные правила} & \textbf{Только языковая модель} & \textbf{Гибридный движок EDM-Auditor} \\
+  \hline
+  Точность чисел, дат и сроков & Высокая (строгие сравнения) & Нестабильная (ошибки в интервалах и единицах) & \textbf{Высокая:} арифметику и даты проверяет код \\
+  \hline
+  Достоверность ссылок на НПА & Гарантирована правилом & Риск выдуманных статей и неточных цитат & \textbf{Гарантирована:} цитату подставляет сервер из БД \\
+  \hline
+  Учёт контекста и ложные срабатывания & Много ложных совпадений по числам & Хорошо понимает смысл фразы & \textbf{Баланс:} модель отсеивает ложных кандидатов в окне $\pm$200~симв. \\
+  \hline
+  Воспроизводимость и прозрачность & Полная, но без пояснений пользователю & Непредсказуемые формулировки от запуска к запуску & \textbf{Высокая:} точные координаты и понятное объяснение \\
+  \hline
+  Расход квоты внешнего API & Не требует модели & Очень высокий (весь НПА и документ в каждом запросе) & \textbf{Умеренный:} в модель уходят только спорные кандидаты \\
+  \hline
+\end{tabular}
+}
+\end{frame}
+
+% --- Слайд 13: REST API и обработка ошибок (FastAPI) ---
 \begin{frame}{REST API и обработка ошибок (FastAPI)}
 \noindent
 \begin{minipage}[t]{0.48\linewidth}
-  \subhead{Основные группы ресурсов API}
-  \renewcommand{\arraystretch}{1.24}
-  {\fontsize{7.2}{9.4}\selectfont
+  \subhead{Основные группы ресурсов (34 маршрута)}
+  \renewcommand{\arraystretch}{1.22}
+  {\fontsize{7.2}{9.3}\selectfont
   \begin{tabular}{|>{\raggedright\arraybackslash}p{2.55cm}|>{\raggedright\arraybackslash}p{3.50cm}|}
     \hline
     \textbf{Группа ресурсов} & \textbf{Операции} \\
@@ -161,7 +221,7 @@
     \hline
     Типы документов \newline {\color{Muted}\fontsize{6.3}{8}\selectfont\texttt{/api/document-types}} & Управление каталогом типов и обработка заявок модели \\
     \hline
-    Отчёты \newline {\color{Muted}\fontsize{6.1}{8}\selectfont\texttt{/api/reports/\{id\}/export}} & Выгрузка автономного HTML-отчёта по идентификатору \\
+    Отчёты \newline {\color{Muted}\fontsize{6.1}{8}\selectfont\texttt{/api/reports/\{id\}/export}} & Просмотр отчётов и выгрузка автономного HTML-файла \\
     \hline
   \end{tabular}
   }
@@ -169,21 +229,21 @@
 \hfill
 \begin{minipage}[t]{0.48\linewidth}
   \subhead{Единый контракт ошибок HTTP}
-  \renewcommand{\arraystretch}{1.24}
-  {\fontsize{7.2}{9.4}\selectfont
-  \begin{tabular}{|>{\raggedright\arraybackslash}p{1.25cm}|>{\raggedright\arraybackslash}p{4.80cm}|}
+  \renewcommand{\arraystretch}{1.22}
+  {\fontsize{7.2}{9.3}\selectfont
+  \begin{tabular}{|>{\raggedright\arraybackslash}p{1.55cm}|>{\raggedright\arraybackslash}p{4.50cm}|}
     \hline
     \textbf{Код} & \textbf{Диагностируемая ситуация} \\
     \hline
-    \textbf{400 / 415} & Пустой, повреждённый файл или неподдерживаемый формат документа \\
+    \textbf{400 / 413 / 415} & Повреждённый файл, превышение лимита 20~МиБ или неподдерживаемый формат \\
     \hline
-    \textbf{409} & Конфликт при загрузке НПА с уже существующим кодом \\
+    \textbf{404 / 409} & Отсутствующий объект или конфликт при загрузке НПА с тем же кодом \\
     \hline
     \textbf{422} & Некорректные параметры правила или ошибки проверки запроса \\
     \hline
     \textbf{429} & Превышение квоты запросов внешнего провайдера модели \\
     \hline
-    \textbf{503} & Сбой или недоступность языковой модели (пустой отчёт не создаётся) \\
+    \textbf{503} & Сбой языковой модели (пустой отчёт в базу не записывается) \\
     \hline
     \textbf{504} & Превышение допустимого времени ожидания ответа модели \\
     \hline
@@ -191,7 +251,7 @@
   }
 \end{minipage}
 
-\vspace{0.22cm}
-\noindent{\fontsize{7.8}{10.2}\selectfont\color{Muted}
-  Все ошибки возвращаются в унифицированной структуре JSON с машиночитаемым кодом и понятным сообщением для веб-интерфейса.\par}
+\vspace{0.18cm}
+\noindent{\fontsize{7.6}{10.0}\selectfont\color{Muted}
+  Все ошибки возвращаются в унифицированной структуре JSON с машиночитаемым кодом и заголовком трассировки \texttt{X-Request-ID}.\par}
 \end{frame}
