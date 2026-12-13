@@ -73,8 +73,9 @@
 - Исходники пояснительной записки перенесены из `report/CP_sem7_report/` в [`report/`](../report/).
 - Добавлен [`report/Makefile`](../report/Makefile) для сборки `cource_report.pdf` через `pdflatex` + `bibtex`
   (цели `all`, `preview`, `clean`) по аналогии с [`presentation/Makefile`](../presentation/Makefile).
-- Каталог `report/` выведен из корневого `.gitignore`; временные артефакты сборки LaTeX и локальные
-  вспомогательные файлы исключены через [`report/.gitignore`](../report/.gitignore).
+- Каталог `report/` выведен из корневого `.gitignore`; временные артефакты сборки LaTeX и методичка
+  исключены через [`report/.gitignore`](../report/.gitignore), а [`report/README.md`](../report/README.md)
+  обновлён по аналогии с [`presentation/README.md`](../presentation/README.md).
 
 ### 2026-12-05: внедрение результатов аудита в презентацию (`presentation/`, 25 слайдов)
 
