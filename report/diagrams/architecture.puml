@@ -1,0 +1,79 @@
+@startuml
+top to bottom direction
+skinparam dpi 200
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam defaultFontSize 14
+skinparam packageFontSize 15
+skinparam nodesep 20
+skinparam ranksep 32
+
+actor "Пользователь\n(Аудитор / Эксперт НПА)" as User
+
+package "Слой 1: Клиентское SPA (React 19 + TypeScript + Vite)" as L1 {
+  [documents /\nlegalActs] as FDocs
+  [rules /\ndocumentTypes] as FRules
+  [audit\n(отчёт, настройка)] as FAudit
+  [TanStack Query + API Client] as QClient
+  FDocs --> QClient
+  FRules --> QClient
+  FAudit --> QClient
+}
+
+package "Слой 2: REST API (FastAPI + Uvicorn)" as L2 {
+  [api/schemas.py +\nerrors.py (ApiError)] as Schemas
+  [api/app.py\n(маршруты /api/*)] as API
+  [api/storage.py\n(загруженные файлы)] as UploadStore
+  Schemas <- API
+  API -> UploadStore
+}
+
+package "Слой 3: Доменные модули бэкенда (Python)" as L3 {
+  [document_parser\n(TXT/DOCX/PDF)] as Parser
+  [classification\n(типы и заявки)] as Classifier
+  [applicability\n(подбор правил)] as Applicability
+  [rule_validation\n(валидация правил)] as RuleVal
+  [audit_engine\n(код + LLM)] as Engine
+  [rag\n(чанкинг и поиск)] as RAG
+  [report_export\n(HTML-отчёт)] as Export
+
+  Parser -[hidden]right-> Classifier
+  Classifier -[hidden]right-> Applicability
+  Applicability -[hidden]right-> RuleVal
+  Parser -[hidden]down-> Export
+  Classifier -[hidden]down-> Engine
+  Applicability -[hidden]down-> RAG
+}
+
+package "Слой 4: Хранение и провайдеры моделей" as L4 {
+  [database\n(SQLAlchemy 2 + Alembic)] as ORM
+  database "SQLite\nedm_auditor.sqlite3\n(13 таблиц)" as DB
+  [model_config + model_providers\n(Google AI API / OpenAI API)] as Providers
+  database "SQLite\nrag-index.sqlite3\n(векторы)" as VectorDB
+  cloud "Внешние / локальные\nLLM и Embedding API" as LLMCloud
+
+  ORM --> DB
+  Providers --> LLMCloud : HTTPS / JSON Schema
+  ORM -[hidden]right-> Providers
+  Providers -[hidden]right-> VectorDB
+}
+
+User --> L1
+QClient --> API : HTTP / JSON
+
+API --> Parser
+API --> Classifier
+API --> Applicability
+API --> RuleVal
+API --> Engine
+API --> Export
+API --> ORM
+
+Export -[hidden]down-> ORM
+Engine --> RAG
+Classifier --> Providers
+Engine --> Providers
+RAG --> Providers
+RAG --> VectorDB
+@enduml

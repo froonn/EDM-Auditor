@@ -1,0 +1,15 @@
+# Temporary LaTeX build artifacts and rendered previews (cource_report.pdf is tracked in git)
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+preview/
+
+# Local notes and university guidelines
+README.md
+Руководство пользователя по курсовому проектированию (версия от 06.09.2026).pdf

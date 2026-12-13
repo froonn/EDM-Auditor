@@ -68,6 +68,14 @@
 
 ## Журнал
 
+### 2026-12-13: структура отчёта и `report/Makefile`
+
+- Исходники пояснительной записки перенесены из `report/CP_sem7_report/` в [`report/`](../report/).
+- Добавлен [`report/Makefile`](../report/Makefile) для сборки `cource_report.pdf` через `pdflatex` + `bibtex`
+  (цели `all`, `preview`, `clean`) по аналогии с [`presentation/Makefile`](../presentation/Makefile).
+- Каталог `report/` выведен из корневого `.gitignore`; временные артефакты сборки LaTeX и локальные
+  вспомогательные файлы исключены через [`report/.gitignore`](../report/.gitignore).
+
 ### 2026-12-05: внедрение результатов аудита в презентацию (`presentation/`, 25 слайдов)
 
 - Внедрены все пункты из [`PRESENTATION_AUDIT.md`](PRESENTATION_AUDIT.md) в [`presentation/`](../presentation/):

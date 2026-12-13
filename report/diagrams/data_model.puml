@@ -1,0 +1,142 @@
+@startuml
+top to bottom direction
+hide methods
+skinparam dpi 140
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontSize 13
+skinparam packageFontSize 14
+skinparam nodesep 14
+skinparam ranksep 20
+
+package "Группа 1: Документы и типы" {
+  entity users {
+    * id : int <<PK>>
+    --
+    username : varchar <<UQ>>
+    email : varchar <<UQ>>
+    role : varchar
+  }
+  entity documents {
+    * id : int <<PK>>
+    --
+    user_id : int <<FK SET NULL>>
+    title, file_type : varchar
+    raw_text : text
+    classified_type : varchar
+    classification_status : varchar
+    status : varchar
+  }
+  entity document_paragraphs {
+    * id : int <<PK>>
+    --
+    document_id : int <<FK CASCADE>>
+    paragraph_index : int
+    text : text
+    start_char, end_char : int
+    page_number : int
+  }
+  entity document_types {
+    * code : varchar <<PK>>
+    --
+    name : varchar
+    description : text
+    is_active : bool
+  }
+  entity document_confirmed_types {
+    * document_id : int <<PK,FK>>
+    * document_type_code : varchar <<PK,FK>>
+    --
+  }
+  entity document_type_suggestions {
+    * id : int <<PK>>
+    --
+    name : varchar
+    normalized_name : varchar <<UQ>>
+    status : varchar
+    occurrences : int
+    document_id, legal_act_id : int <<FK>>
+  }
+}
+
+package "Группа 2: Нормативная база и правила" {
+  entity legal_acts {
+    * id : int <<PK>>
+    --
+    code, title : varchar
+    article_text : text
+    processing_status : varchar
+    chunks_total, rules_accepted : int
+  }
+  entity legal_act_document_types {
+    * legal_act_id : int <<PK,FK>>
+    * document_type_code : varchar <<PK,FK>>
+    --
+  }
+  entity rule_extraction_results {
+    * id : int <<PK>>
+    --
+    legal_act_id : int <<FK CASCADE>>
+    chunk_id, status : varchar
+    rules_accepted, rules_rejected : int
+  }
+  entity audit_rules {
+    * id : int <<PK>>
+    --
+    rule_code : varchar <<UQ>>
+    legal_act_id : int <<FK CASCADE>>
+    name, check_type, severity : varchar
+    parameters_json, source_quote : text
+    applicability_scope : varchar
+    is_active : bool
+  }
+  entity rule_document_types {
+    * rule_id : int <<PK,FK>>
+    * document_type_code : varchar <<PK,FK>>
+    --
+  }
+}
+
+package "Группа 3: Отчёты и находки" {
+  entity audit_reports {
+    * id : int <<PK>>
+    --
+    document_id : int <<FK CASCADE>>
+    total_findings : int
+    critical/high/medium/low_count : int
+    summary : text
+  }
+  entity audit_findings {
+    * id : int <<PK>>
+    --
+    report_id : int <<FK CASCADE>>
+    rule_id, legal_act_id : int <<FK SET NULL>>
+    severity : varchar
+    start_char, end_char : int
+    quote, recommendation : text
+    finding_key, rule_code : varchar
+    norm_quote : text
+  }
+}
+
+users ||--o{ documents : owns
+documents ||--o{ document_paragraphs : contains
+documents ||--o{ document_confirmed_types : has
+document_types ||--o{ document_confirmed_types : classifies
+documents ||--o{ document_type_suggestions : triggers
+legal_acts ||--o{ document_type_suggestions : triggers
+legal_acts ||--o{ legal_act_document_types : applies
+document_types ||--o{ legal_act_document_types : scopes
+legal_acts ||--o{ rule_extraction_results : logs
+legal_acts ||--o{ audit_rules : defines
+audit_rules ||--o{ rule_document_types : applies
+document_types ||--o{ rule_document_types : filters
+documents ||--o{ audit_reports : audited
+audit_reports ||--o{ audit_findings : contains
+audit_rules ||--o{ audit_findings : referenced
+legal_acts ||--o{ audit_findings : snapshot
+
+document_paragraphs -[hidden]down-> legal_acts
+document_confirmed_types -[hidden]down-> rule_extraction_results
+document_type_suggestions -[hidden]down-> audit_rules
+@enduml

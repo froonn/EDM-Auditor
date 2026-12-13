@@ -1,0 +1,52 @@
+@startuml
+skinparam shadowing false
+hide footbox
+
+actor "Аудитор" as Auditor
+participant "Web UI\n(React SPA)" as UI
+participant "FastAPI\nREST API" as API
+participant "document_parser" as Parser
+participant "classification /\napplicability" as Scope
+participant "audit_engine\n(код)" as Code
+participant "model_providers\n(LLM) + RAG" as Neural
+database "SQLite\n(ORM + Vector)" as DB
+
+Auditor -> UI : Загрузить документ (TXT/DOCX/PDF)
+UI -> API : POST /api/documents/upload
+API -> Parser : parse_document(file)
+Parser --> API : ParsedDocument (text + start_char/end_char)
+API -> Neural : Классификация типа (head + tail)
+Neural --> API : Тип, уверенность (порог 0.7) / заявка
+API -> DB : Транзакция: Document + Paragraphs + статус типа
+DB --> API : document_id
+API --> UI : Документ загружен
+
+Auditor -> UI : Открыть настройку и запустить аудит
+UI -> API : POST /api/documents/{id}/audit/preview
+API -> Scope : Подобрать правила (automatic / manual / combined / all)
+Scope -> Neural : RAG-поиск подсказок по rag-index.sqlite3
+API --> UI : Предпросмотр набора правил и RAG-подсказок
+
+UI -> API : POST /api/documents/{id}/audit
+API -> Code : Детерминированные проверки\n(keyword, regex, numeric, date, duration)
+Code -> Neural : Извлечение сущностей (duration/date/money/percent)
+Neural --> Code : Структурированные сущности (JSON Schema)
+Code --> API : Кандидаты нарушений + точные [start_char, end_char)
+
+API -> Neural : Подтверждение спорных кандидатов\nи генерация пояснений/рекомендаций
+Neural --> API : Вердикты (is_violation), пояснения, рекомендации
+
+alt Успешный ответ модели
+  API -> DB : Одна транзакция: AuditReport + AuditFindings\n(со снимком нормы и ссылками НПА с сервера)
+  DB --> API : report_id
+  API --> UI : JSON-отчёт
+  UI --> Auditor : Отчёт с подсветкой и карточками
+else Сбой / таймаут / квота модели (429 / 503 / 504)
+  API -> DB : Статус документа = error (пустой отчёт не создаётся)
+  API --> UI : ApiError (код и диагностика)
+end
+
+Auditor -> UI : Скачать автономный HTML-отчёт
+UI -> API : GET /api/reports/{id}/export?format=html
+API --> UI : Автономный HTML-файл
+@enduml

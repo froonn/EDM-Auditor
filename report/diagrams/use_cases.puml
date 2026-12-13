@@ -1,0 +1,37 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+
+actor "Аудитор / Юрист" as Auditor
+actor "Эксперт НПА" as Expert
+actor "Администратор\n(развёртывание)" as Admin
+
+rectangle "Система EDM-Auditor" {
+  usecase "Загрузить документ\n(TXT / DOCX / PDF)" as UploadDoc
+  usecase "Подтвердить тип документа\nи настроить набор правил" as ConfigAudit
+  usecase "Запустить гибридный аудит" as RunAudit
+  usecase "Просмотреть отчёт\nоб аудите" as Review
+  usecase "Экспортировать автономный\nHTML-отчёт" as Export
+  usecase "Загрузить НПА (TXT)\nи извлечь правила" as UploadAct
+  usecase "Модерировать заявки\nновых типов документов" as ManageTypes
+  usecase "Редактировать НПА,\nправила и применимость" as ManageRules
+  usecase "Настроить пресет моделей\nи запустить Docker Compose" as Deploy
+}
+
+Auditor --> UploadDoc
+Auditor --> ConfigAudit
+Auditor --> RunAudit
+Auditor --> Review
+Auditor --> Export
+Expert --> UploadAct
+Expert --> ManageTypes
+Expert --> ManageRules
+Admin --> Deploy
+
+ConfigAudit .l.> UploadDoc : <<extend>>
+RunAudit .l.> ConfigAudit : <<include>>
+Export .l.> Review : <<extend>>
+ManageTypes .l.> UploadAct : <<extend>>
+@enduml
