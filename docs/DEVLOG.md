@@ -68,6 +68,17 @@
 
 ## Журнал
 
+### 2026-12-14: обновление презентации и сценария защиты под регламент 4 + 5 минут
+
+- Удалён устаревший отчёт аудита `docs/PRESENTATION_AUDIT.md`.
+- Сценарий защиты перенесён в [`presentation/presentation-script.md`](../presentation/presentation-script.md)
+  и переработан под актуальные 24 слайда и регламент выступления 4 + 5 минут (с заготовками для Q&A).
+- В [`presentation/slides/04_testing_summary.tex`](../presentation/slides/04_testing_summary.tex) удалён слайд
+  «Результаты проверки на контрольном корпусе примеров», на слайд «Тестирование, надёжность и развёртывание»
+  добавлена оговорка о возможных ложных срабатываниях на синтетических НПА и документах, убраны упоминания
+  дипломного проекта, пересобран [`presentation/main.pdf`](../presentation/main.pdf) и обновлён
+  [`presentation/README.md`](../presentation/README.md).
+
 ### 2026-12-13: структура отчёта и `report/Makefile`
 
 - Исходники пояснительной записки перенесены из `report/CP_sem7_report/` в [`report/`](../report/).

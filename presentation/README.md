@@ -1,9 +1,8 @@
 # Презентация курсового проекта EDM-Auditor
 
 Минималистичная академическая презентация в LaTeX Beamer (`16:9`, `XeLaTeX`, `Montserrat`),
-подготовленная по сценарию защиты [`docs/presentation-script.md`](../docs/presentation-script.md)
-и результатам аудита [`docs/PRESENTATION_AUDIT.md`](../docs/PRESENTATION_AUDIT.md)
-(25 слайдов, ветка `coursework`).
+подготовленная по сценарию защиты [`presentation-script.md`](presentation-script.md)
+(24 слайда, ветка `coursework`).
 
 ## Сборка
 
