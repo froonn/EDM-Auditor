@@ -68,6 +68,11 @@
 
 ## Журнал
 
+### 2026-12-14: правка шапки сценария защиты
+
+- В [`presentation/presentation-script.md`](../presentation/presentation-script.md) убраны пометки о регламенте
+  в заголовках и вводная подсказка по темпу речи.
+
 ### 2026-12-14: обновление скриншота экрана настройки аудита
 
 - Заменён скриншот [`docs/screenshots/audit-config.png`](screenshots/audit-config.png) на актуальный
