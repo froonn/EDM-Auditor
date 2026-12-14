@@ -68,6 +68,11 @@
 
 ## Журнал
 
+### 2026-12-14: обновление скриншота экрана настройки аудита
+
+- Заменён скриншот [`docs/screenshots/audit-config.png`](screenshots/audit-config.png) на актуальный
+  снимок без баннера ошибки сервера.
+
 ### 2026-12-14: обновление модели Gemini до `gemini-3.5-flash-lite`
 
 - В профилях `llm` и `extractor` для `google-ai-studio` в [`backend/config/models.toml`](../backend/config/models.toml)
