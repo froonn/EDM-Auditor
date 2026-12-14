@@ -68,6 +68,12 @@
 
 ## Журнал
 
+### 2026-12-14: обновление модели Gemini до `gemini-3.5-flash-lite`
+
+- В профилях `llm` и `extractor` для `google-ai-studio` в [`backend/config/models.toml`](../backend/config/models.toml)
+  и на слайде стека в [`presentation/slides/01_intro_architecture.tex`](../presentation/slides/01_intro_architecture.tex)
+  имя модели обновлено с `gemini-3.1-flash-lite` на `gemini-3.5-flash-lite`.
+
 ### 2026-12-14: обновление презентации и сценария защиты под регламент 4 + 5 минут
 
 - Удалён устаревший отчёт аудита `docs/PRESENTATION_AUDIT.md`.
